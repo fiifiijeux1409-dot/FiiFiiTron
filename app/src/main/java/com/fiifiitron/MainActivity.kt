@@ -15,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -30,14 +30,13 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun activateImmersiveMode() {
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        window.decorView.systemUiVisibility =
+            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        )
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +65,29 @@ private val Black = Color(0xFF05090B)
 
 @Composable
 fun FiiFiiTronApp() {
+    var selectedMenu by remember { mutableIntStateOf(0) }
+    var activeMode by remember { mutableStateOf<String?>(null) }
+
+    fun moveSelection(direction: Int) {
+        if (activeMode == null) {
+            selectedMenu = (selectedMenu + direction + 3) % 3
+        }
+    }
+
+    fun validateSelection() {
+        if (activeMode == null) {
+            activeMode = when (selectedMenu) {
+                0 -> "CLASSIQUE"
+                1 -> "LINK SOLO"
+                else -> "GAME LINK"
+            }
+        }
+    }
+
+    fun goBack() {
+        activeMode = null
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = Black
@@ -104,7 +126,15 @@ fun FiiFiiTronApp() {
                             scaleY = scale
                         }
                 ) {
-                    ConsoleShell()
+                    ConsoleShell(
+                        selectedMenu = selectedMenu,
+                        activeMode = activeMode,
+                        onUp = { moveSelection(-1) },
+                        onDown = { moveSelection(1) },
+                        onValidate = { validateSelection() },
+                        onBack = { goBack() },
+                        onHome = { activeMode = null }
+                    )
                 }
             }
         }
@@ -112,7 +142,15 @@ fun FiiFiiTronApp() {
 }
 
 @Composable
-private fun ConsoleShell() {
+private fun ConsoleShell(
+    selectedMenu: Int,
+    activeMode: String?,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onValidate: () -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -168,13 +206,22 @@ private fun ConsoleShell() {
                 ScreenHousing(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f),
+                    selectedMenu = selectedMenu,
+                    activeMode = activeMode,
+                    onSelect = { index ->
+                        if (activeMode == null) {
+                            // Le doigt peut aussi sélectionner une entrée.
+                        }
+                    },
+                    onValidate = onValidate,
+                    onBack = onBack
                 )
 
                 Spacer(Modifier.height(10.dp))
 
                 Text(
-                    text = "FiiFiiTron",
+                    "FiiFiiTron",
                     color = Color(0xFF263B14),
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Black,
@@ -182,7 +229,7 @@ private fun ConsoleShell() {
                 )
 
                 Text(
-                    text = "NEON EDITION",
+                    "NEON EDITION",
                     color = Color(0xFF38551C),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
@@ -198,13 +245,16 @@ private fun ConsoleShell() {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DPad()
+                    DPad(
+                        onUp = onUp,
+                        onDown = onDown
+                    )
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        ActionKey("B")
-                        ActionKey("A")
+                        ActionKey("B", onBack)
+                        ActionKey("A", onValidate)
                     }
                 }
 
@@ -214,11 +264,11 @@ private fun ConsoleShell() {
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SmallKey("SELECT")
+                    SmallKey("SELECT") {}
                     Spacer(Modifier.width(12.dp))
-                    HomeKey()
+                    HomeKey(onHome)
                     Spacer(Modifier.width(12.dp))
-                    SmallKey("START")
+                    SmallKey("START", onValidate)
                 }
 
                 Spacer(Modifier.height(13.dp))
@@ -234,7 +284,14 @@ private fun ConsoleShell() {
 }
 
 @Composable
-private fun ScreenHousing(modifier: Modifier = Modifier) {
+private fun ScreenHousing(
+    modifier: Modifier = Modifier,
+    selectedMenu: Int,
+    activeMode: String?,
+    onSelect: (Int) -> Unit,
+    onValidate: () -> Unit,
+    onBack: () -> Unit
+) {
     Box(
         modifier = modifier
             .shadow(16.dp, RoundedCornerShape(27.dp))
@@ -295,38 +352,119 @@ private fun ScreenHousing(modifier: Modifier = Modifier) {
 
             Spacer(Modifier.height(10.dp))
 
-            Text(
-                "FiiFiiTron",
-                color = Green,
-                fontSize = 29.sp,
-                fontWeight = FontWeight.Black
-            )
+            if (activeMode == null) {
+                Text(
+                    "FiiFiiTron",
+                    color = Green,
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.Black
+                )
 
-            Text(
-                "PLAY • LINK • DREAM",
-                color = Cyan,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            )
+                Text(
+                    "PLAY • LINK • DREAM",
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
 
-            Spacer(Modifier.height(15.dp))
+                Spacer(Modifier.height(15.dp))
 
-            ModeButton("CLASSIQUE", "UNE CONSOLE • UN JOUEUR", Green)
-            Spacer(Modifier.height(8.dp))
-            ModeButton("LINK SOLO", "DEUX CONSOLES • UN TÉLÉPHONE", Cyan)
-            Spacer(Modifier.height(8.dp))
-            ModeButton("GAME LINK", "DEUX TÉLÉPHONES • RÉSEAU", Cyan)
+                ModeButton(
+                    "CLASSIQUE",
+                    "UNE CONSOLE • UN JOUEUR",
+                    Green,
+                    selectedMenu == 0,
+                    onValidate
+                )
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-            Text(
-                "GAME BOY  •  GAME BOY COLOR",
-                color = Green,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp
-            )
+                ModeButton(
+                    "LINK SOLO",
+                    "DEUX CONSOLES • UN TÉLÉPHONE",
+                    Cyan,
+                    selectedMenu == 1,
+                    onValidate
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                ModeButton(
+                    "GAME LINK",
+                    "DEUX TÉLÉPHONES • RÉSEAU",
+                    Cyan,
+                    selectedMenu == 2,
+                    onValidate
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    "GAME BOY  •  GAME BOY COLOR",
+                    color = Green,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+            } else {
+                Text(
+                    activeMode,
+                    color = Green,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Black
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    when (activeMode) {
+                        "CLASSIQUE" -> "UNE CONSOLE • UN JOUEUR"
+                        "LINK SOLO" -> "DEUX CONSOLES • UN TÉLÉPHONE"
+                        else -> "DEUX TÉLÉPHONES • RÉSEAU"
+                    },
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(25.dp))
+
+                Text(
+                    "MODE SÉLECTIONNÉ",
+                    color = Green,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    "PRÉPARATION DU SYSTÈME",
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(25.dp))
+
+                Text(
+                    "MOTEUR NON INSTALLÉ",
+                    color = Color(0xFFFFC45B),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(22.dp))
+
+                ModeButton(
+                    "RETOUR",
+                    "REVENIR AU MENU PRINCIPAL",
+                    Cyan,
+                    true,
+                    onBack
+                )
+            }
         }
     }
 }
@@ -335,12 +473,28 @@ private fun ScreenHousing(modifier: Modifier = Modifier) {
 private fun ModeButton(
     title: String,
     subtitle: String,
-    glow: Color
+    glow: Color,
+    selected: Boolean,
+    onClick: () -> Unit
 ) {
+    val transition = rememberInfiniteTransition(label = "selection")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(7.dp, RoundedCornerShape(13.dp))
+            .shadow(
+                if (selected) 12.dp else 5.dp,
+                RoundedCornerShape(13.dp)
+            )
             .background(
                 Brush.verticalGradient(
                     listOf(
@@ -351,16 +505,25 @@ private fun ModeButton(
                 ),
                 RoundedCornerShape(13.dp)
             )
-            .border(1.5.dp, glow, RoundedCornerShape(13.dp))
-            .clickable { }
+            .border(
+                if (selected) 2.dp else 1.dp,
+                glow.copy(
+                    alpha = if (selected) pulse else 0.75f
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .clickable { onClick() }
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
                 .size(9.dp)
-                .shadow(7.dp, CircleShape)
-                .background(glow, CircleShape)
+                .shadow(if (selected) 10.dp else 3.dp, CircleShape)
+                .background(
+                    if (selected) glow else glow.copy(alpha = 0.7f),
+                    CircleShape
+                )
         )
 
         Spacer(Modifier.width(12.dp))
@@ -368,12 +531,14 @@ private fun ModeButton(
         Column {
             Text(
                 title,
-                color = Green,
+                color = if (selected) GreenLight else Green,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.sp
             )
+
             Spacer(Modifier.height(3.dp))
+
             Text(
                 subtitle,
                 color = Cyan,
@@ -385,7 +550,10 @@ private fun ModeButton(
 }
 
 @Composable
-private fun DPad() {
+private fun DPad(
+    onUp: () -> Unit,
+    onDown: () -> Unit
+) {
     Box(
         modifier = Modifier
             .size(124.dp)
@@ -439,12 +607,32 @@ private fun DPad() {
                 .border(1.5.dp, Cyan, RoundedCornerShape(9.dp))
         )
 
+        // Zones tactiles haut et bas
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .width(42.dp)
+                .height(48.dp)
+                .clickable { onUp() }
+        )
+
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .width(42.dp)
+                .height(48.dp)
+                .clickable { onDown() }
+        )
+
         Box(
             Modifier
                 .size(28.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF354449), Color(0xFF070C0E))
+                        listOf(
+                            Color(0xFF354449),
+                            Color(0xFF070C0E)
+                        )
                     ),
                     CircleShape
                 )
@@ -454,7 +642,10 @@ private fun DPad() {
 }
 
 @Composable
-private fun ActionKey(label: String) {
+private fun ActionKey(
+    label: String,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .size(69.dp)
@@ -482,7 +673,8 @@ private fun ActionKey(label: String) {
                 CircleShape
             )
             .padding(5.dp)
-            .border(1.dp, Color(0xFF8AFFFF), CircleShape),
+            .border(1.dp, Color(0xFF8AFFFF), CircleShape)
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -495,7 +687,10 @@ private fun ActionKey(label: String) {
 }
 
 @Composable
-private fun SmallKey(label: String) {
+private fun SmallKey(
+    label: String,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .width(72.dp)
@@ -511,7 +706,8 @@ private fun SmallKey(label: String) {
                 ),
                 RoundedCornerShape(20.dp)
             )
-            .border(2.dp, Cyan, RoundedCornerShape(20.dp)),
+            .border(2.dp, Cyan, RoundedCornerShape(20.dp))
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -524,7 +720,7 @@ private fun SmallKey(label: String) {
 }
 
 @Composable
-private fun HomeKey() {
+private fun HomeKey(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(52.dp)
@@ -542,13 +738,23 @@ private fun HomeKey() {
             .border(
                 3.dp,
                 Brush.verticalGradient(
-                    listOf(Color(0xFFB9FFFF), Cyan, CyanDark)
+                    listOf(
+                        Color(0xFFB9FFFF),
+                        Cyan,
+                        CyanDark
+                    )
                 ),
                 CircleShape
-            ),
+            )
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text("⌂", color = Cyan, fontSize = 29.sp, fontWeight = FontWeight.Black)
+        Text(
+            "⌂",
+            color = Cyan,
+            fontSize = 29.sp,
+            fontWeight = FontWeight.Black
+        )
     }
 }
 
@@ -577,7 +783,8 @@ private fun Speaker() {
 @Composable
 private fun LightRail() {
     val transition = rememberInfiniteTransition(label = "rail")
-    val brightness = transition.animateFloat(
+
+    val brightness by transition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -591,7 +798,7 @@ private fun LightRail() {
         Modifier
             .width(125.dp)
             .height(9.dp)
-            .graphicsLayer { alpha = brightness.value }
+            .graphicsLayer { alpha = brightness }
             .shadow(14.dp, RoundedCornerShape(20.dp))
             .background(
                 Brush.horizontalGradient(
@@ -612,7 +819,8 @@ private fun LightRail() {
 @Composable
 private fun StatusLed() {
     val transition = rememberInfiniteTransition(label = "status")
-    val alpha = transition.animateFloat(
+
+    val alpha by transition.animateFloat(
         initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -626,9 +834,9 @@ private fun StatusLed() {
         Modifier
             .size(9.dp)
             .graphicsLayer {
-                this.alpha = alpha.value
-                scaleX = 0.8f + alpha.value * 0.2f
-                scaleY = 0.8f + alpha.value * 0.2f
+                this.alpha = alpha
+                scaleX = 0.8f + alpha * 0.2f
+                scaleY = 0.8f + alpha * 0.2f
             }
             .shadow(9.dp, CircleShape)
             .background(Cyan, CircleShape)
