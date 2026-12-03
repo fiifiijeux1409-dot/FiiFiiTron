@@ -1,3 +1,4 @@
+
 package com.fiifiitron
 
 import androidx.compose.animation.AnimatedContent
@@ -7,6 +8,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -82,9 +84,7 @@ fun CartridgeLibrary(
         )
 
         if (game == null) {
-            EmptyCartridge(
-                onAddGame = onAddGame
-            )
+            EmptyCartridge(onAddGame)
         } else {
             AnimatedContent(
                 targetState = game,
@@ -99,9 +99,7 @@ fun CartridgeLibrary(
                 },
                 label = "cartridgeChange"
             ) { currentGame ->
-                GameCartridgeView(
-                    game = currentGame
-                )
+                GameCartridgeView(currentGame)
             }
 
             Text(
@@ -149,7 +147,11 @@ fun CartridgeLibrary(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            LibraryControl("B • RETOUR", onBack, wide = true)
+            LibraryControl(
+                "B • RETOUR",
+                onBack,
+                wide = true
+            )
 
             LibraryControl(
                 "A • JOUER",
@@ -305,7 +307,7 @@ private fun EmptyCartridge(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .weight(1f),
+            .height(205.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -372,13 +374,10 @@ private fun LibraryControl(
                 if (highlighted) CartGreen else CartCyan,
                 RoundedCornerShape(18.dp)
             )
+            .clickable(onClick = onClick)
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {
-        androidx.compose.foundation.clickable(
-            onClick = onClick
-        )
-
         Text(
             label,
             color = if (highlighted) CartGreen else CartCyan,
