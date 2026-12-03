@@ -37,7 +37,7 @@ jobs:
       - name: Installer les outils natifs
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang make git
+          sudo apt-get install -y clang make git patchelf
 
       - name: Télécharger cppp
         run: |
@@ -66,6 +66,13 @@ jobs:
 
           test -f /tmp/SameBoy/build/lib/libsameboy.so
           test -f /tmp/SameBoy/build/include/sameboy/gb.h
+
+      - name: Corriger le nom de la bibliothèque SameBoy
+        run: |
+          patchelf --set-soname libsameboy.so \
+            /tmp/SameBoy/build/lib/libsameboy.so
+
+          readelf -d /tmp/SameBoy/build/lib/libsameboy.so | grep SONAME
 
       - name: Installer les fichiers SameBoy dans le projet
         run: |
