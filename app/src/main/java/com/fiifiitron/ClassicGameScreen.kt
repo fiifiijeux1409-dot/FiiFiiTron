@@ -1,0 +1,408 @@
+
+package com.fiifiitron
+
+import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val GameCyan = Color(0xFF00EFFF)
+private val GameGreen = Color(0xFFB8F34B)
+private val GameBlack = Color(0xFF05090B)
+
+@Composable
+fun ClassicGameScreen(
+    romData: ByteArray,
+    gameName: String,
+    onExit: () -> Unit
+) {
+    var frameImage by remember {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+
+    var engineReady by remember {
+        mutableStateOf(false)
+    }
+
+    var errorMessage by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    val emulator = remember {
+        NativeEmulator()
+    }
+
+    LaunchedEffect(romData) {
+        var audioTrack: AudioTrack? = null
+
+        try {
+            val created = withContext(Dispatchers.Default) {
+                emulator.create() && emulator.loadRom(romData)
+            }
+
+            if (!created) {
+                errorMessage = "IMPOSSIBLE DE CHARGER LA CARTOUCHE"
+                return@LaunchedEffect
+            }
+
+            val minBuffer = AudioTrack.getMinBufferSize(
+                48000,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4096)
+
+            audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(48000)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuffer * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            audioTrack.play()
+            engineReady = true
+
+            while (true) {
+                val pixels = withContext(Dispatchers.Default) {
+                    val result = emulator.runFrame()
+                    val audio = emulator.readAudio(800)
+
+                    if (audio != null && audio.isNotEmpty()) {
+                        audioTrack.write(
+                            audio,
+                            0,
+                            audio.size,
+                            AudioTrack.WRITE_BLOCKING
+                        )
+                    }
+
+                    result
+                }
+
+                if (pixels != null && pixels.size == 160 * 144) {
+                    frameImage = Bitmap.createBitmap(
+                        pixels,
+                        160,
+                        144,
+                        Bitmap.Config.ARGB_8888
+                    ).asImageBitmap()
+                }
+
+                withFrameNanos { }
+            }
+        } catch (exception: Exception) {
+            errorMessage = exception.message ?: "ERREUR DU MOTEUR"
+        } finally {
+            engineReady = false
+
+            try {
+                audioTrack?.pause()
+                audioTrack?.flush()
+                audioTrack?.release()
+            } catch (_: Exception) {
+            }
+
+            emulator.close()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GameBlack)
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = gameName.uppercase(),
+            color = GameGreen,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(
+                    Color(0xFF101A16),
+                    RoundedCornerShape(12.dp)
+                )
+                .border(
+                    2.dp,
+                    GameCyan,
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                frameImage != null -> {
+                    Image(
+                        bitmap = frameImage!!,
+                        contentDescription = "Image du jeu",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(160f / 144f),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+
+                errorMessage != null -> {
+                    Text(
+                        errorMessage!!,
+                        color = Color.Red,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                else -> {
+                    Text(
+                        "INITIALISATION DU MOTEUR...",
+                        color = GameCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (errorMessage != null) {
+            Text(
+                errorMessage!!,
+                color = Color.Red,
+                fontSize = 10.sp
+            )
+        } else {
+            Text(
+                if (engineReady) "SAMEBOY • EN COURS" else "SAMEBOY",
+                color = GameCyan,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                GameDirectionKey("▲", 2, emulator)
+                Row {
+                    GameDirectionKey("◀", 1, emulator)
+                    GameDirectionKey("▼", 3, emulator)
+                    GameDirectionKey("▶", 0, emulator)
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GameActionKey("B", 5, emulator)
+                GameActionKey("A", 4, emulator)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GameSmallKey("SELECT", 6, emulator)
+            GameSmallKey("START", 7, emulator)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        GameExitKey(onExit)
+    }
+}
+
+@Composable
+private fun GameDirectionKey(
+    label: String,
+    button: Int,
+    emulator: NativeEmulator
+) {
+    Box(
+        modifier = Modifier
+            .size(39.dp)
+            .padding(2.dp)
+            .background(
+                Color(0xFF17272A),
+                RoundedCornerShape(8.dp)
+            )
+            .border(
+                1.dp,
+                GameCyan,
+                RoundedCornerShape(8.dp)
+            )
+            .pointerInput(button) {
+                detectTapGestures(
+                    onPress = {
+                        emulator.setButton(button, true)
+                        tryAwaitRelease()
+                        emulator.setButton(button, false)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = GameCyan,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun GameActionKey(
+    label: String,
+    button: Int,
+    emulator: NativeEmulator
+) {
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .background(
+                Color(0xFF17272A),
+                CircleShape
+            )
+            .border(
+                3.dp,
+                GameCyan,
+                CircleShape
+            )
+            .pointerInput(button) {
+                detectTapGestures(
+                    onPress = {
+                        emulator.setButton(button, true)
+                        tryAwaitRelease()
+                        emulator.setButton(button, false)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = GameCyan,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun GameSmallKey(
+    label: String,
+    button: Int,
+    emulator: NativeEmulator
+) {
+    Box(
+        modifier = Modifier
+            .width(75.dp)
+            .height(30.dp)
+            .background(
+                Color(0xFF17272A),
+                RoundedCornerShape(18.dp)
+            )
+            .border(
+                1.5.dp,
+                GameCyan,
+                RoundedCornerShape(18.dp)
+            )
+            .pointerInput(button) {
+                detectTapGestures(
+                    onPress = {
+                        emulator.setButton(button, true)
+                        tryAwaitRelease()
+                        emulator.setButton(button, false)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = GameCyan,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun GameExitKey(onExit: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .background(
+                Color(0xFF17272A),
+                RoundedCornerShape(18.dp)
+            )
+            .border(
+                1.dp,
+                GameGreen,
+                RoundedCornerShape(18.dp)
+            )
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    onExit()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "QUITTER LE JEU",
+            color = GameGreen,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
