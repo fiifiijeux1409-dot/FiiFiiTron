@@ -9,6 +9,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -212,7 +214,7 @@ private fun ConsoleShell(
                     activeMode = activeMode,
                     onSelect = { index ->
                         if (activeMode == null) {
-                            // Le doigt peut aussi sélectionner une entrée.
+                            // Sélection tactile conservée pour une évolution future.
                         }
                     },
                     onValidate = onValidate,
@@ -489,11 +491,24 @@ private fun ModeButton(
         label = "pulse"
     )
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "menuPress"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
             .shadow(
-                if (selected) 12.dp else 5.dp,
+                if (pressed) 5.dp else if (selected) 12.dp else 5.dp,
                 RoundedCornerShape(13.dp)
             )
             .background(
@@ -513,7 +528,10 @@ private fun ModeButton(
                 ),
                 RoundedCornerShape(13.dp)
             )
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -555,32 +573,66 @@ private fun DPad(
     onUp: () -> Unit,
     onDown: () -> Unit
 ) {
+    val upInteraction = remember { MutableInteractionSource() }
+    val downInteraction = remember { MutableInteractionSource() }
+
+    val upPressed by upInteraction.collectIsPressedAsState()
+    val downPressed by downInteraction.collectIsPressedAsState()
+
+    val verticalScale by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 0.91f else 1f,
+        animationSpec = tween(85),
+        label = "dpadVerticalPress"
+    )
+
+    val horizontalScale by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 0.94f else 1f,
+        animationSpec = tween(85),
+        label = "dpadHorizontalPress"
+    )
+
+    val ringGlow by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 1f else 0.72f,
+        animationSpec = tween(100),
+        label = "dpadRingGlow"
+    )
+
     Box(
         modifier = Modifier
             .size(124.dp)
-            .shadow(13.dp, CircleShape)
+            .shadow(15.dp, CircleShape)
             .background(
                 Brush.radialGradient(
                     listOf(
-                        Color(0xFFBFFF55),
-                        Color(0xFF79A92B),
-                        Color(0xFF38551A)
+                        Color(0xFF42F7FF),
+                        Color(0xFF008DAA),
+                        Color(0xFF003B54)
                     )
                 ),
                 CircleShape
             )
-            .border(2.dp, GreenLight, CircleShape),
+            .border(
+                3.dp,
+                Cyan.copy(alpha = ringGlow),
+                CircleShape
+            )
+            .padding(7.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier
                 .width(42.dp)
                 .height(110.dp)
+                .graphicsLayer {
+                    scaleX = horizontalScale
+                    scaleY = verticalScale
+                    translationY = if (upPressed) -2f else if (downPressed) 2f else 0f
+                }
                 .shadow(8.dp, RoundedCornerShape(9.dp))
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0xFF46565A),
+                            Color(0xFF52676B),
                             Color(0xFF101719),
                             Color(0xFF303E41)
                         )
@@ -594,11 +646,15 @@ private fun DPad(
             Modifier
                 .width(110.dp)
                 .height(42.dp)
+                .graphicsLayer {
+                    scaleX = horizontalScale
+                    scaleY = verticalScale
+                }
                 .shadow(8.dp, RoundedCornerShape(9.dp))
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF46565A),
+                            Color(0xFF52676B),
                             Color(0xFF101719),
                             Color(0xFF303E41)
                         )
@@ -608,13 +664,15 @@ private fun DPad(
                 .border(1.5.dp, Cyan, RoundedCornerShape(9.dp))
         )
 
-        // Zones tactiles haut et bas
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .width(42.dp)
                 .height(48.dp)
-                .clickable { onUp() }
+                .clickable(
+                    interactionSource = upInteraction,
+                    indication = null
+                ) { onUp() }
         )
 
         Box(
@@ -622,12 +680,16 @@ private fun DPad(
                 .align(Alignment.BottomCenter)
                 .width(42.dp)
                 .height(48.dp)
-                .clickable { onDown() }
+                .clickable(
+                    interactionSource = downInteraction,
+                    indication = null
+                ) { onDown() }
         )
 
         Box(
             Modifier
                 .size(28.dp)
+                .shadow(5.dp, CircleShape)
                 .background(
                     Brush.radialGradient(
                         listOf(
@@ -637,7 +699,7 @@ private fun DPad(
                     ),
                     CircleShape
                 )
-                .border(1.dp, Color(0xFF65777A), CircleShape)
+                .border(1.dp, Color(0xFF8AFFFF), CircleShape)
         )
     }
 }
@@ -647,17 +709,38 @@ private fun ActionKey(
     label: String,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.87f else 1f,
+        animationSpec = tween(85),
+        label = "actionPress"
+    )
+
     Box(
         modifier = Modifier
             .size(69.dp)
-            .shadow(14.dp, CircleShape)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 3f else 0f
+            }
+            .shadow(if (pressed) 5.dp else 14.dp, CircleShape)
             .background(
                 Brush.radialGradient(
-                    listOf(
-                        Color(0xFF52676B),
-                        Color(0xFF182428),
-                        Color(0xFF030809)
-                    )
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF263B40),
+                            Color(0xFF10191C),
+                            Color(0xFF020506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF52676B),
+                            Color(0xFF182428),
+                            Color(0xFF030809)
+                        )
+                    }
                 ),
                 CircleShape
             )
@@ -675,7 +758,10 @@ private fun ActionKey(
             )
             .padding(5.dp)
             .border(1.dp, Color(0xFF8AFFFF), CircleShape)
-            .clickable { onClick() },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -692,23 +778,50 @@ private fun SmallKey(
     label: String,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = tween(85),
+        label = "smallKeyPress"
+    )
+
     Box(
         modifier = Modifier
             .width(72.dp)
             .height(29.dp)
-            .shadow(8.dp, RoundedCornerShape(20.dp))
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
+            .shadow(
+                if (pressed) 3.dp else 8.dp,
+                RoundedCornerShape(20.dp)
+            )
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF506064),
-                        Color(0xFF10191C),
-                        Color(0xFF05090A)
-                    )
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF202C30),
+                            Color(0xFF080D0F),
+                            Color(0xFF030506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF506064),
+                            Color(0xFF10191C),
+                            Color(0xFF05090A)
+                        )
+                    }
                 ),
                 RoundedCornerShape(20.dp)
             )
             .border(2.dp, Cyan, RoundedCornerShape(20.dp))
-            .clickable { onClick() },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -722,17 +835,41 @@ private fun SmallKey(
 
 @Composable
 private fun HomeKey(onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = tween(85),
+        label = "homePress"
+    )
+
     Box(
         modifier = Modifier
             .size(52.dp)
-            .shadow(13.dp, CircleShape)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 3f else 0f
+            }
+            .shadow(
+                if (pressed) 4.dp else 13.dp,
+                CircleShape
+            )
             .background(
                 Brush.radialGradient(
-                    listOf(
-                        Color(0xFF3A565B),
-                        Color(0xFF101A1D),
-                        Color(0xFF030708)
-                    )
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF17292D),
+                            Color(0xFF080F11),
+                            Color(0xFF020506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF3A565B),
+                            Color(0xFF101A1D),
+                            Color(0xFF030708)
+                        )
+                    }
                 ),
                 CircleShape
             )
@@ -747,7 +884,10 @@ private fun HomeKey(onClick: () -> Unit) {
                 ),
                 CircleShape
             )
-            .clickable { onClick() },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -785,7 +925,6 @@ private fun Speaker() {
 private fun LightRail() {
     val transition = rememberInfiniteTransition(label = "rail")
 
-    // Déplacement lent de gauche à droite puis retour à gauche
     val position by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -799,7 +938,6 @@ private fun LightRail() {
         label = "railPosition"
     )
 
-    // Variation douce de l'intensité lumineuse
     val brightness by transition.animateFloat(
         initialValue = 0.65f,
         targetValue = 1f,
