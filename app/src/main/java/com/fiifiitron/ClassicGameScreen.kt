@@ -56,22 +56,42 @@ fun ClassicGameScreen(
         var audioTrack: AudioTrack? = null
 
         try {
+            // Étape 1 : création du moteur
             val created = withContext(Dispatchers.Default) {
-                emulator.create() && emulator.loadRom(romData)
+                emulator.create()
             }
 
             if (!created) {
-                errorMessage = "IMPOSSIBLE DE CHARGER LA CARTOUCHE"
+                errorMessage =
+                    NativeEmulator.getLibraryError()
+                        ?: "ÉCHEC CRÉATION MOTEUR NATIF (nativeCreate = 0)"
                 return@LaunchedEffect
             }
 
+            // Étape 2 : chargement de la ROM
+            if (romData.isEmpty()) {
+                errorMessage = "ROM VIDE : 0 OCTET"
+                return@LaunchedEffect
+            }
+
+            val loaded = withContext(Dispatchers.Default) {
+                emulator.loadRom(romData)
+            }
+
+            if (!loaded) {
+                errorMessage =
+                    "ÉCHEC CHARGEMENT ROM : ${romData.size} OCTETS"
+                return@LaunchedEffect
+            }
+
+            // Étape 3 : initialisation audio
             val minBuffer = AudioTrack.getMinBufferSize(
                 48000,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(4096)
 
-            audioTrack = AudioTrack.Builder()
+            val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -89,16 +109,18 @@ fun ClassicGameScreen(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            audioTrack.play()
+            audioTrack = track
+            track.play()
             engineReady = true
 
+            // Étape 4 : boucle de jeu
             while (true) {
                 val pixels = withContext(Dispatchers.Default) {
                     val result = emulator.runFrame()
                     val audio = emulator.readAudio(800)
 
                     if (audio != null && audio.isNotEmpty()) {
-                        audioTrack.write(
+                        track.write(
                             audio,
                             0,
                             audio.size,
@@ -120,8 +142,10 @@ fun ClassicGameScreen(
 
                 withFrameNanos { }
             }
-        } catch (exception: Exception) {
-            errorMessage = exception.message ?: "ERREUR DU MOTEUR"
+
+        } catch (exception: Throwable) {
+            errorMessage =
+                "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
         } finally {
             engineReady = false
 
@@ -183,7 +207,7 @@ fun ClassicGameScreen(
 
                 errorMessage != null -> {
                     Text(
-                        errorMessage!!,
+                        text = errorMessage!!,
                         color = Color.Red,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -205,9 +229,10 @@ fun ClassicGameScreen(
 
         if (errorMessage != null) {
             Text(
-                errorMessage!!,
+                text = errorMessage!!,
                 color = Color.Red,
-                fontSize = 10.sp
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
             )
         } else {
             Text(
