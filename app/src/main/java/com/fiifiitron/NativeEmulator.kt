@@ -4,9 +4,18 @@ package com.fiifiitron
 class NativeEmulator {
 
     companion object {
-        init {
+        private var libraryError: String? = null
+
+        private val libraryLoaded: Boolean = try {
             System.loadLibrary("fiifiitron")
+            true
+        } catch (error: Throwable) {
+            libraryError =
+                "${error.javaClass.simpleName}: ${error.message}"
+            false
         }
+
+        fun getLibraryError(): String? = libraryError
     }
 
     private var nativeHandle: Long = 0L
@@ -15,15 +24,27 @@ class NativeEmulator {
         get() = nativeHandle != 0L
 
     fun create(): Boolean {
+        if (!libraryLoaded) return false
         if (nativeHandle != 0L) return true
 
-        nativeHandle = nativeCreate()
-        return nativeHandle != 0L
+        return try {
+            nativeHandle = nativeCreate()
+            nativeHandle != 0L
+        } catch (error: Throwable) {
+            libraryError =
+                "${error.javaClass.simpleName}: ${error.message}"
+            false
+        }
     }
 
     fun loadRom(data: ByteArray): Boolean {
         if (!isCreated || data.isEmpty()) return false
-        return nativeLoadRom(nativeHandle, data)
+
+        return try {
+            nativeLoadRom(nativeHandle, data)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun runFrame(): IntArray? {
@@ -53,28 +74,18 @@ class NativeEmulator {
     }
 
     private external fun nativeCreate(): Long
-
     private external fun nativeDestroy(handle: Long)
-
-    private external fun nativeLoadRom(
-        handle: Long,
-        rom: ByteArray
-    ): Boolean
-
+    private external fun nativeLoadRom(handle: Long, rom: ByteArray): Boolean
     private external fun nativeRunFrame(handle: Long): IntArray?
-
     private external fun nativeSetButton(
         handle: Long,
         button: Int,
         pressed: Boolean
     )
-
     private external fun nativeReadAudio(
         handle: Long,
         requestedFrames: Int
     ): ShortArray?
-
     private external fun nativeGetWidth(): Int
-
     private external fun nativeGetHeight(): Int
 }
