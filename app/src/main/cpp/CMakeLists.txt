@@ -9,7 +9,6 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Bibliothèque officielle SameBoy
 set(SAMEBOY_LIBRARY
     "${CMAKE_CURRENT_LIST_DIR}/../jniLibs/${ANDROID_ABI}/libsameboy.so"
 )
@@ -34,6 +33,7 @@ add_library(sameboy SHARED IMPORTED)
 
 set_target_properties(sameboy PROPERTIES
     IMPORTED_LOCATION "${SAMEBOY_LIBRARY}"
+    IMPORTED_SONAME "libsameboy.so"
 )
 
 add_library(fiifiitron SHARED
