@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -784,36 +785,73 @@ private fun Speaker() {
 private fun LightRail() {
     val transition = rememberInfiniteTransition(label = "rail")
 
-    val brightness by transition.animateFloat(
-        initialValue = 0.3f,
+    // Déplacement lent de gauche à droite puis retour à gauche
+    val position by transition.animateFloat(
+        initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
+            animation = tween(
+                durationMillis = 4200,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "railPosition"
+    )
+
+    // Variation douce de l'intensité lumineuse
+    val brightness by transition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 2200,
+                easing = FastOutSlowInEasing
+            ),
             repeatMode = RepeatMode.Reverse
         ),
         label = "railBrightness"
     )
 
-    Box(
-        Modifier
+    BoxWithConstraints(
+        modifier = Modifier
             .width(125.dp)
             .height(9.dp)
-            .graphicsLayer { alpha = brightness }
-            .shadow(14.dp, RoundedCornerShape(20.dp))
+            .shadow(12.dp, RoundedCornerShape(20.dp))
             .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        CyanDark,
-                        Cyan,
-                        Color(0xFFD4FFFF),
-                        Cyan,
-                        CyanDark
-                    )
-                ),
+                Color(0xFF07333B),
                 RoundedCornerShape(20.dp)
             )
-            .border(1.dp, Color(0xFFC9FFFF), RoundedCornerShape(20.dp))
-    )
+            .border(
+                1.dp,
+                Cyan.copy(alpha = 0.8f),
+                RoundedCornerShape(20.dp)
+            )
+            .clip(RoundedCornerShape(20.dp))
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - 38.dp) * position)
+                .width(38.dp)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    alpha = brightness
+                }
+                .shadow(12.dp, RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Cyan,
+                            Color(0xFFDFFFFF),
+                            Cyan,
+                            Color.Transparent
+                        )
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
+        )
+    }
 }
 
 @Composable
