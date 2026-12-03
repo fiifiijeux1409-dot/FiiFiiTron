@@ -1,0 +1,373 @@
+
+#include <jni.h>
+#include <cstdint>
+#include <cstdlib>
+#include <array>
+#include <mutex>
+#include <algorithm>
+
+#include <sameboy/gb.h>
+
+namespace {
+
+constexpr int SCREEN_WIDTH = 160;
+constexpr int SCREEN_HEIGHT = 144;
+constexpr int AUDIO_SAMPLE_RATE = 48000;
+constexpr int AUDIO_BUFFER_FRAMES = 16384;
+
+struct Emulator {
+    GB_gameboy_t* gb = nullptr;
+
+    std::array<uint32_t, SCREEN_WIDTH * SCREEN_HEIGHT> pixels{};
+
+    std::array<int16_t, AUDIO_BUFFER_FRAMES * 2> audioBuffer{};
+
+    size_t audioReadPosition = 0;
+    size_t audioWritePosition = 0;
+    size_t audioFrameCount = 0;
+
+    std::mutex coreMutex;
+    std::mutex audioMutex;
+};
+
+uint32_t encodePixel(
+    GB_gameboy_t*,
+    uint8_t r,
+    uint8_t g,
+    uint8_t b
+) {
+    return 0xFF000000u |
+           (static_cast<uint32_t>(r) << 16) |
+           (static_cast<uint32_t>(g) << 8) |
+           static_cast<uint32_t>(b);
+}
+
+void receiveAudio(
+    GB_gameboy_t* gb,
+    GB_sample_t* sample
+) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (emulator == nullptr || sample == nullptr) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(emulator->audioMutex);
+
+    if (emulator->audioFrameCount >= AUDIO_BUFFER_FRAMES) {
+        emulator->audioReadPosition =
+            (emulator->audioReadPosition + 1) %
+            AUDIO_BUFFER_FRAMES;
+
+        emulator->audioFrameCount--;
+    }
+
+    const size_t position = emulator->audioWritePosition * 2;
+
+    emulator->audioBuffer[position] = sample->left;
+    emulator->audioBuffer[position + 1] = sample->right;
+
+    emulator->audioWritePosition =
+        (emulator->audioWritePosition + 1) %
+        AUDIO_BUFFER_FRAMES;
+
+    emulator->audioFrameCount++;
+}
+
+Emulator* getEmulator(jlong handle) {
+    return reinterpret_cast<Emulator*>(
+        static_cast<intptr_t>(handle)
+    );
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeCreate(
+    JNIEnv*,
+    jobject
+) {
+    auto* emulator = new Emulator();
+
+    emulator->gb = GB_init(
+        GB_alloc(),
+        GB_MODEL_CGB_E
+    );
+
+    if (emulator->gb == nullptr) {
+        delete emulator;
+        return 0;
+    }
+
+    GB_set_user_data(emulator->gb, emulator);
+
+    GB_set_rgb_encode_callback(
+        emulator->gb,
+        encodePixel
+    );
+
+    GB_set_pixels_output(
+        emulator->gb,
+        emulator->pixels.data()
+    );
+
+    GB_set_sample_rate(
+        emulator->gb,
+        AUDIO_SAMPLE_RATE
+    );
+
+    GB_apu_set_sample_callback(
+        emulator->gb,
+        receiveAudio
+    );
+
+    GB_set_turbo_mode(
+        emulator->gb,
+        false,
+        false
+    );
+
+    return static_cast<jlong>(
+        reinterpret_cast<intptr_t>(emulator)
+    );
+}
+
+JNIEXPORT void JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeDestroy(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+        if (emulator->gb != nullptr) {
+            GB_free(emulator->gb);
+            GB_dealloc(emulator->gb);
+            emulator->gb = nullptr;
+        }
+    }
+
+    delete emulator;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
+    JNIEnv* env,
+    jobject,
+    jlong handle,
+    jbyteArray rom
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr || rom == nullptr) {
+        return JNI_FALSE;
+    }
+
+    const jsize length = env->GetArrayLength(rom);
+
+    if (length <= 0) {
+        return JNI_FALSE;
+    }
+
+    jbyte* bytes = env->GetByteArrayElements(rom, nullptr);
+
+    if (bytes == nullptr) {
+        return JNI_FALSE;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+        if (emulator->gb == nullptr) {
+            env->ReleaseByteArrayElements(rom, bytes, JNI_ABORT);
+            return JNI_FALSE;
+        }
+
+        GB_load_rom_from_buffer(
+            emulator->gb,
+            reinterpret_cast<const uint8_t*>(bytes),
+            static_cast<size_t>(length)
+        );
+    }
+
+    env->ReleaseByteArrayElements(rom, bytes, JNI_ABORT);
+
+    return JNI_TRUE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
+    JNIEnv* env,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return nullptr;
+    }
+
+    std::array<jint, SCREEN_WIDTH * SCREEN_HEIGHT> frame{};
+
+    {
+        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+        if (emulator->gb == nullptr) {
+            return nullptr;
+        }
+
+        GB_run_frame(emulator->gb);
+
+        for (size_t i = 0; i < frame.size(); i++) {
+            frame[i] = static_cast<jint>(
+                emulator->pixels[i]
+            );
+        }
+    }
+
+    jintArray result = env->NewIntArray(
+        static_cast<jsize>(frame.size())
+    );
+
+    if (result == nullptr) {
+        return nullptr;
+    }
+
+    env->SetIntArrayRegion(
+        result,
+        0,
+        static_cast<jsize>(frame.size()),
+        frame.data()
+    );
+
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeSetButton(
+    JNIEnv*,
+    jobject,
+    jlong handle,
+    jint button,
+    jboolean pressed
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return;
+    }
+
+    static const GB_key_t buttons[8] = {
+        GB_KEY_RIGHT,
+        GB_KEY_LEFT,
+        GB_KEY_UP,
+        GB_KEY_DOWN,
+        GB_KEY_A,
+        GB_KEY_B,
+        GB_KEY_SELECT,
+        GB_KEY_START
+    };
+
+    if (button < 0 || button >= 8) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+    if (emulator->gb != nullptr) {
+        GB_set_key_state(
+            emulator->gb,
+            buttons[button],
+            pressed == JNI_TRUE
+        );
+    }
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
+    JNIEnv* env,
+    jobject,
+    jlong handle,
+    jint requestedFrames
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr || requestedFrames <= 0) {
+        return nullptr;
+    }
+
+    const jsize sampleCount = static_cast<jsize>(
+        std::min(requestedFrames, AUDIO_BUFFER_FRAMES) * 2
+    );
+
+    std::array<jshort, AUDIO_BUFFER_FRAMES * 2> output{};
+
+    {
+        std::lock_guard<std::mutex> lock(emulator->audioMutex);
+
+        const int framesToRead = std::min(
+            static_cast<int>(sampleCount / 2),
+            static_cast<int>(emulator->audioFrameCount)
+        );
+
+        for (int i = 0; i < framesToRead; i++) {
+            const size_t position =
+                emulator->audioReadPosition * 2;
+
+            output[i * 2] =
+                emulator->audioBuffer[position];
+
+            output[i * 2 + 1] =
+                emulator->audioBuffer[position + 1];
+
+            emulator->audioReadPosition =
+                (emulator->audioReadPosition + 1) %
+                AUDIO_BUFFER_FRAMES;
+
+            emulator->audioFrameCount--;
+        }
+    }
+
+    jshortArray result = env->NewShortArray(sampleCount);
+
+    if (result == nullptr) {
+        return nullptr;
+    }
+
+    env->SetShortArrayRegion(
+        result,
+        0,
+        sampleCount,
+        output.data()
+    );
+
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetWidth(
+    JNIEnv*,
+    jobject
+) {
+    return SCREEN_WIDTH;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
+    JNIEnv*,
+    jobject
+) {
+    return SCREEN_HEIGHT;
+}
+
+} // extern "C"
