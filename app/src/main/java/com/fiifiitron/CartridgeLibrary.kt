@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -63,12 +64,12 @@ fun CartridgeLibrary(
                 CartCyan.copy(alpha = 0.7f),
                 RoundedCornerShape(20.dp)
             )
-            .padding(12.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text(
-            "COLLECTION",
+            text = "COLLECTION",
             color = CartGreen,
             fontSize = 19.sp,
             fontWeight = FontWeight.Black,
@@ -76,87 +77,132 @@ fun CartridgeLibrary(
         )
 
         Text(
-            "GAME BOY  •  GAME BOY COLOR",
+            text = "GAME BOY  •  GAME BOY COLOR",
             color = CartCyan,
-            fontSize = 8.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp
+            letterSpacing = 1.3.sp
         )
 
-        if (game == null) {
-            EmptyCartridge(onAddGame)
-        } else {
-            AnimatedContent(
-                targetState = game,
-                transitionSpec = {
-                    slideInHorizontally(
-                        animationSpec = tween(220),
-                        initialOffsetX = { it }
-                    ) togetherWith slideOutHorizontally(
-                        animationSpec = tween(220),
-                        targetOffsetX = { -it }
-                    )
-                },
-                label = "cartridgeChange"
-            ) { currentGame ->
-                GameCartridgeView(currentGame)
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            if (game == null) {
+                EmptyCartridge(onAddGame)
+            } else {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val cartridgeHeight =
+                        (maxHeight * 0.94f).coerceAtMost(180.dp)
 
+                    AnimatedContent(
+                        targetState = game,
+                        transitionSpec = {
+                            slideInHorizontally(
+                                animationSpec = tween(220),
+                                initialOffsetX = { it }
+                            ) togetherWith slideOutHorizontally(
+                                animationSpec = tween(220),
+                                targetOffsetX = { -it }
+                            )
+                        },
+                        label = "cartridgeChange"
+                    ) { currentGame ->
+                        GameCartridgeView(
+                            game = currentGame,
+                            modifier = Modifier
+                                .height(cartridgeHeight)
+                                .width(cartridgeHeight * 0.73f)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (game != null) {
             Text(
-                game.name,
+                text = game.name,
                 color = CartGreen,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center,
-                maxLines = 2
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             Text(
-                game.system,
+                text = game.system,
                 color = CartCyan,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
+                letterSpacing = 2.sp,
+                maxLines = 1
             )
 
             Text(
-                "${selectedIndex + 1} / ${games.size}",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 10.sp,
+                text = "${selectedIndex + 1} / ${games.size}",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
         }
 
+        // Navigation des cartouches
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LibraryControl("◀", onPrevious)
-
             LibraryControl(
-                "AJOUTER",
-                onAddGame,
-                wide = true
+                label = "‹",
+                onClick = onPrevious,
+                modifier = Modifier.width(54.dp).fillMaxHeight(),
+                fontSize = 29
             )
 
-            LibraryControl("▶", onNext)
+            LibraryControl(
+                label = "AJOUTER",
+                onClick = onAddGame,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                fontSize = 12,
+                highlighted = true
+            )
+
+            LibraryControl(
+                label = "›",
+                onClick = onNext,
+                modifier = Modifier.width(54.dp).fillMaxHeight(),
+                fontSize = 29
+            )
         }
 
+        // Actions de la cartouche sélectionnée
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             LibraryControl(
-                "B • RETOUR",
-                onBack,
-                wide = true
+                label = "B  •  RETOUR",
+                onClick = onBack,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                fontSize = 10
             )
 
             LibraryControl(
-                "A • JOUER",
-                onPlay,
-                wide = true,
+                label = "A  •  JOUER",
+                onClick = onPlay,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                fontSize = 10,
                 highlighted = true
             )
         }
@@ -165,21 +211,12 @@ fun CartridgeLibrary(
 
 @Composable
 private fun GameCartridgeView(
-    game: CartridgeGame
+    game: CartridgeGame,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
-            .width(150.dp)
-            .height(205.dp)
-            .shadow(
-                18.dp,
-                RoundedCornerShape(
-                    topStart = 12.dp,
-                    topEnd = 12.dp,
-                    bottomStart = 22.dp,
-                    bottomEnd = 22.dp
-                )
-            )
+        modifier = modifier
+            .shadow(16.dp, RoundedCornerShape(15.dp))
             .background(
                 Brush.horizontalGradient(
                     listOf(
@@ -189,24 +226,14 @@ private fun GameCartridgeView(
                         Color(0xFF45545B)
                     )
                 ),
-                RoundedCornerShape(
-                    topStart = 12.dp,
-                    topEnd = 12.dp,
-                    bottomStart = 22.dp,
-                    bottomEnd = 22.dp
-                )
+                RoundedCornerShape(15.dp)
             )
             .border(
                 2.dp,
-                CartCyan.copy(alpha = 0.8f),
-                RoundedCornerShape(
-                    topStart = 12.dp,
-                    topEnd = 12.dp,
-                    bottomStart = 22.dp,
-                    bottomEnd = 22.dp
-                )
+                CartCyan.copy(alpha = 0.9f),
+                RoundedCornerShape(15.dp)
             )
-            .padding(9.dp),
+            .padding(8.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -220,7 +247,7 @@ private fun GameCartridgeView(
                 repeat(5) {
                     Box(
                         Modifier
-                            .width(13.dp)
+                            .width(12.dp)
                             .height(5.dp)
                             .background(
                                 Color(0xFF080D10),
@@ -230,7 +257,7 @@ private fun GameCartridgeView(
                 }
             }
 
-            Spacer(Modifier.height(15.dp))
+            Spacer(Modifier.height(10.dp))
 
             Box(
                 modifier = Modifier
@@ -244,14 +271,14 @@ private fun GameCartridgeView(
                                 Color(0xFF102B27)
                             )
                         ),
-                        RoundedCornerShape(8.dp)
+                        RoundedCornerShape(9.dp)
                     )
                     .border(
                         1.5.dp,
                         CartGreen,
-                        RoundedCornerShape(8.dp)
+                        RoundedCornerShape(9.dp)
                     )
-                    .padding(7.dp),
+                    .padding(6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -259,42 +286,45 @@ private fun GameCartridgeView(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        "FiiFiiTron",
+                        text = "FiiFiiTron",
                         color = CartGreen,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(7.dp))
 
                     Text(
-                        game.name.uppercase(),
+                        text = game.name.uppercase(),
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
                         textAlign = TextAlign.Center,
-                        maxLines = 3
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(7.dp))
 
                     Text(
-                        game.system,
+                        text = game.system,
                         color = CartCyan,
                         fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(9.dp))
 
             Text(
-                "GAME CARTRIDGE",
-                color = Color.White.copy(alpha = 0.8f),
+                text = "GAME CARTRIDGE",
+                color = Color.White.copy(alpha = 0.85f),
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.5.sp
+                letterSpacing = 1.2.sp
             )
         }
     }
@@ -305,34 +335,36 @@ private fun EmptyCartridge(
     onAddGame: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(205.dp),
+        modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "AUCUNE CARTOUCHE",
+            text = "AUCUNE CARTOUCHE",
             color = CartGreen,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Black
+            fontWeight = FontWeight.Black,
+            textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
-            "TA COLLECTION T'ATTEND",
+            text = "TA COLLECTION T'ATTEND",
             color = CartCyan,
-            fontSize = 9.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
 
         LibraryControl(
-            "AJOUTER UN JEU",
-            onAddGame,
-            wide = true,
+            label = "AJOUTER UN JEU",
+            onClick = onAddGame,
+            modifier = Modifier
+                .width(180.dp)
+                .height(46.dp),
+            fontSize = 12,
             highlighted = true
         )
     }
@@ -342,23 +374,13 @@ private fun EmptyCartridge(
 private fun LibraryControl(
     label: String,
     onClick: () -> Unit,
-    wide: Boolean = false,
+    modifier: Modifier = Modifier,
+    fontSize: Int = 12,
     highlighted: Boolean = false
 ) {
     Box(
-        modifier = Modifier
-            .then(
-                if (wide) {
-                    Modifier.widthIn(min = 85.dp)
-                } else {
-                    Modifier.size(43.dp)
-                }
-            )
-            .height(if (wide) 34.dp else 43.dp)
-            .shadow(
-                7.dp,
-                RoundedCornerShape(18.dp)
-            )
+        modifier = modifier
+            .shadow(7.dp, RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(
@@ -370,20 +392,22 @@ private fun LibraryControl(
                 RoundedCornerShape(18.dp)
             )
             .border(
-                1.5.dp,
+                2.dp,
                 if (highlighted) CartGreen else CartCyan,
                 RoundedCornerShape(18.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
+            .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label,
+            text = label,
             color = if (highlighted) CartGreen else CartCyan,
-            fontSize = if (wide) 8.sp else 17.sp,
+            fontSize = fontSize.sp,
             fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
