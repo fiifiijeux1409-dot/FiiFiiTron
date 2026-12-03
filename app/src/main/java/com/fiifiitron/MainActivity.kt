@@ -2,9 +2,13 @@
 package com.fiifiitron
 
 import android.os.Bundle
+import android.net.Uri
 import android.view.View
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +29,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,13 +73,90 @@ private val Black = Color(0xFF05090B)
 
 @Composable
 fun FiiFiiTronApp() {
-    var selectedMenu by remember { mutableIntStateOf(0) }
-    var activeMode by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val storage = remember { CartridgeStorage(context) }
+
+    var cartridges by remember {
+        mutableStateOf(storage.getAll())
+    }
+
+    var selectedCartridge by remember {
+        mutableIntStateOf(0)
+    }
+
+    var selectedMenu by remember {
+        mutableIntStateOf(0)
+    }
+
+    var activeMode by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                // L'accès peut déjà être accordé par le fournisseur.
+            }
+
+            val imported = storage.add(uri)
+            cartridges = storage.getAll()
+
+            if (imported != null) {
+                selectedCartridge = cartridges.indexOfFirst {
+                    it.uri == imported.uri
+                }.coerceAtLeast(0)
+            } else {
+                Toast.makeText(
+                    context,
+                    "Format non accepté. Choisis une ROM GB ou GBC.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun importCartridge() {
+        importLauncher.launch(arrayOf("*/*"))
+    }
 
     fun moveSelection(direction: Int) {
         if (activeMode == null) {
             selectedMenu = (selectedMenu + direction + 3) % 3
         }
+    }
+
+    fun moveCartridge(direction: Int) {
+        if (cartridges.isNotEmpty()) {
+            selectedCartridge =
+                (selectedCartridge + direction + cartridges.size) %
+                    cartridges.size
+        }
+    }
+
+    fun playSelectedCartridge() {
+        if (cartridges.isEmpty()) {
+            Toast.makeText(
+                context,
+                "Ajoute d'abord une cartouche.",
+                Toast.LENGTH_SHORT
+            ).show()
+            importCartridge()
+            return
+        }
+
+        Toast.makeText(
+            context,
+            "Cartouche sélectionnée. Le moteur sera connecté ensuite.",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     fun validateSelection() {
@@ -84,6 +166,8 @@ fun FiiFiiTronApp() {
                 1 -> "LINK SOLO"
                 else -> "GAME LINK"
             }
+        } else {
+            playSelectedCartridge()
         }
     }
 
@@ -132,6 +216,14 @@ fun FiiFiiTronApp() {
                     ConsoleShell(
                         selectedMenu = selectedMenu,
                         activeMode = activeMode,
+                        games = cartridges.map {
+                            it.toCartridgeGame()
+                        },
+                        selectedCartridge = selectedCartridge,
+                        onImport = { importCartridge() },
+                        onPlay = { playSelectedCartridge() },
+                        onPrevious = { moveCartridge(-1) },
+                        onNext = { moveCartridge(1) },
                         onUp = { moveSelection(-1) },
                         onDown = { moveSelection(1) },
                         onValidate = { validateSelection() },
@@ -148,6 +240,12 @@ fun FiiFiiTronApp() {
 private fun ConsoleShell(
     selectedMenu: Int,
     activeMode: String?,
+    games: List<CartridgeGame>,
+    selectedCartridge: Int,
+    onImport: () -> Unit,
+    onPlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
     onValidate: () -> Unit,
@@ -212,11 +310,13 @@ private fun ConsoleShell(
                         .weight(1f),
                     selectedMenu = selectedMenu,
                     activeMode = activeMode,
-                    onSelect = { index ->
-                        if (activeMode == null) {
-                            // Sélection tactile conservée pour une évolution future.
-                        }
-                    },
+                    onSelect = { },
+                    games = games,
+                    selectedCartridge = selectedCartridge,
+                    onImport = onImport,
+                    onPlay = onPlay,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
                     onValidate = onValidate,
                     onBack = onBack
                 )
@@ -267,7 +367,7 @@ private fun ConsoleShell(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SmallKey("SELECT") {}
+                    SmallKey("SELECT", onImport)
                     Spacer(Modifier.width(12.dp))
                     HomeKey(onHome)
                     Spacer(Modifier.width(12.dp))
@@ -292,6 +392,12 @@ private fun ScreenHousing(
     selectedMenu: Int,
     activeMode: String?,
     onSelect: (Int) -> Unit,
+    games: List<CartridgeGame>,
+    selectedCartridge: Int,
+    onImport: () -> Unit,
+    onPlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onValidate: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -343,6 +449,7 @@ private fun ScreenHousing(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusLed()
+
                 Text(
                     "SYSTEM ONLINE",
                     color = Cyan,
@@ -350,6 +457,7 @@ private fun ScreenHousing(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 2.sp
                 )
+
                 StatusLed()
             }
 
@@ -411,61 +519,14 @@ private fun ScreenHousing(
                     letterSpacing = 1.sp
                 )
             } else {
-                Text(
-                    activeMode,
-                    color = Green,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Black
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    when (activeMode) {
-                        "CLASSIQUE" -> "UNE CONSOLE • UN JOUEUR"
-                        "LINK SOLO" -> "DEUX CONSOLES • UN TÉLÉPHONE"
-                        else -> "DEUX TÉLÉPHONES • RÉSEAU"
-                    },
-                    color = Cyan,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(25.dp))
-
-                Text(
-                    "MODE SÉLECTIONNÉ",
-                    color = Green,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    "PRÉPARATION DU SYSTÈME",
-                    color = Cyan,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(25.dp))
-
-                Text(
-                    "MOTEUR NON INSTALLÉ",
-                    color = Color(0xFFFFC45B),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(22.dp))
-
-                ModeButton(
-                    "RETOUR",
-                    "REVENIR AU MENU PRINCIPAL",
-                    Cyan,
-                    true,
-                    onBack
+                CartridgeLibrary(
+                    games = games,
+                    selectedIndex = selectedCartridge,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onAddGame = onImport,
+                    onPlay = onPlay,
+                    onBack = onBack
                 )
             }
         }
@@ -481,6 +542,7 @@ private fun ModeButton(
     onClick: () -> Unit
 ) {
     val transition = rememberInfiniteTransition(label = "selection")
+
     val pulse by transition.animateFloat(
         initialValue = 0.45f,
         targetValue = 1f,
@@ -491,8 +553,12 @@ private fun ModeButton(
         label = "pulse"
     )
 
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
     val pressed by interactionSource.collectIsPressedAsState()
+
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = tween(90),
@@ -538,7 +604,10 @@ private fun ModeButton(
         Box(
             Modifier
                 .size(9.dp)
-                .shadow(if (selected) 10.dp else 3.dp, CircleShape)
+                .shadow(
+                    if (selected) 10.dp else 3.dp,
+                    CircleShape
+                )
                 .background(
                     if (selected) glow else glow.copy(alpha = 0.7f),
                     CircleShape
@@ -573,8 +642,13 @@ private fun DPad(
     onUp: () -> Unit,
     onDown: () -> Unit
 ) {
-    val upInteraction = remember { MutableInteractionSource() }
-    val downInteraction = remember { MutableInteractionSource() }
+    val upInteraction = remember {
+        MutableInteractionSource()
+    }
+
+    val downInteraction = remember {
+        MutableInteractionSource()
+    }
 
     val upPressed by upInteraction.collectIsPressedAsState()
     val downPressed by downInteraction.collectIsPressedAsState()
@@ -626,7 +700,10 @@ private fun DPad(
                 .graphicsLayer {
                     scaleX = horizontalScale
                     scaleY = verticalScale
-                    translationY = if (upPressed) -2f else if (downPressed) 2f else 0f
+                    translationY =
+                        if (upPressed) -2f
+                        else if (downPressed) 2f
+                        else 0f
                 }
                 .shadow(8.dp, RoundedCornerShape(9.dp))
                 .background(
@@ -639,7 +716,11 @@ private fun DPad(
                     ),
                     RoundedCornerShape(9.dp)
                 )
-                .border(1.5.dp, Cyan, RoundedCornerShape(9.dp))
+                .border(
+                    1.5.dp,
+                    Cyan,
+                    RoundedCornerShape(9.dp)
+                )
         )
 
         Box(
@@ -661,11 +742,15 @@ private fun DPad(
                     ),
                     RoundedCornerShape(9.dp)
                 )
-                .border(1.5.dp, Cyan, RoundedCornerShape(9.dp))
+                .border(
+                    1.5.dp,
+                    Cyan,
+                    RoundedCornerShape(9.dp)
+                )
         )
 
         Box(
-            Modifier
+            modifier = Modifier
                 .align(Alignment.TopCenter)
                 .width(42.dp)
                 .height(48.dp)
@@ -676,7 +761,7 @@ private fun DPad(
         )
 
         Box(
-            Modifier
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .width(42.dp)
                 .height(48.dp)
@@ -699,7 +784,11 @@ private fun DPad(
                     ),
                     CircleShape
                 )
-                .border(1.dp, Color(0xFF8AFFFF), CircleShape)
+                .border(
+                    1.dp,
+                    Color(0xFF8AFFFF),
+                    CircleShape
+                )
         )
     }
 }
@@ -709,8 +798,12 @@ private fun ActionKey(
     label: String,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
     val pressed by interactionSource.collectIsPressedAsState()
+
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.87f else 1f,
         animationSpec = tween(85),
@@ -725,7 +818,10 @@ private fun ActionKey(
                 scaleY = pressScale
                 translationY = if (pressed) 3f else 0f
             }
-            .shadow(if (pressed) 5.dp else 14.dp, CircleShape)
+            .shadow(
+                if (pressed) 5.dp else 14.dp,
+                CircleShape
+            )
             .background(
                 Brush.radialGradient(
                     if (pressed) {
@@ -757,7 +853,11 @@ private fun ActionKey(
                 CircleShape
             )
             .padding(5.dp)
-            .border(1.dp, Color(0xFF8AFFFF), CircleShape)
+            .border(
+                1.dp,
+                Color(0xFF8AFFFF),
+                CircleShape
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
@@ -778,8 +878,12 @@ private fun SmallKey(
     label: String,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
     val pressed by interactionSource.collectIsPressedAsState()
+
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.91f else 1f,
         animationSpec = tween(85),
@@ -817,7 +921,11 @@ private fun SmallKey(
                 ),
                 RoundedCornerShape(20.dp)
             )
-            .border(2.dp, Cyan, RoundedCornerShape(20.dp))
+            .border(
+                2.dp,
+                Cyan,
+                RoundedCornerShape(20.dp)
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
@@ -835,8 +943,12 @@ private fun SmallKey(
 
 @Composable
 private fun HomeKey(onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
     val pressed by interactionSource.collectIsPressedAsState()
+
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.88f else 1f,
         animationSpec = tween(85),
@@ -906,14 +1018,23 @@ private fun Speaker() {
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         repeat(3) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 repeat(9) {
                     Box(
                         Modifier
                             .size(6.dp)
                             .shadow(2.dp, CircleShape)
-                            .background(Color(0xFF263B19), CircleShape)
-                            .border(0.5.dp, Color(0xFF799C38), CircleShape)
+                            .background(
+                                Color(0xFF263B19),
+                                CircleShape
+                            )
+                            .border(
+                                0.5.dp,
+                                Color(0xFF799C38),
+                                CircleShape
+                            )
                     )
                 }
             }
@@ -955,7 +1076,10 @@ private fun LightRail() {
         modifier = Modifier
             .width(125.dp)
             .height(9.dp)
-            .shadow(12.dp, RoundedCornerShape(20.dp))
+            .shadow(
+                12.dp,
+                RoundedCornerShape(20.dp)
+            )
             .background(
                 Color(0xFF07333B),
                 RoundedCornerShape(20.dp)
@@ -975,7 +1099,10 @@ private fun LightRail() {
                 .graphicsLayer {
                     alpha = brightness
                 }
-                .shadow(12.dp, RoundedCornerShape(20.dp))
+                .shadow(
+                    12.dp,
+                    RoundedCornerShape(20.dp)
+                )
                 .background(
                     Brush.horizontalGradient(
                         listOf(
