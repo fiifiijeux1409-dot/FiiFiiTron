@@ -1,0 +1,80 @@
+
+package com.fiifiitron
+
+class NativeEmulator {
+
+    companion object {
+        init {
+            System.loadLibrary("fiifiitron")
+        }
+    }
+
+    private var nativeHandle: Long = 0L
+
+    val isCreated: Boolean
+        get() = nativeHandle != 0L
+
+    fun create(): Boolean {
+        if (nativeHandle != 0L) return true
+
+        nativeHandle = nativeCreate()
+        return nativeHandle != 0L
+    }
+
+    fun loadRom(data: ByteArray): Boolean {
+        if (!isCreated || data.isEmpty()) return false
+        return nativeLoadRom(nativeHandle, data)
+    }
+
+    fun runFrame(): IntArray? {
+        if (!isCreated) return null
+        return nativeRunFrame(nativeHandle)
+    }
+
+    fun setButton(button: Int, pressed: Boolean) {
+        if (!isCreated) return
+        nativeSetButton(nativeHandle, button, pressed)
+    }
+
+    fun readAudio(frames: Int = 1024): ShortArray? {
+        if (!isCreated || frames <= 0) return null
+        return nativeReadAudio(nativeHandle, frames)
+    }
+
+    fun getWidth(): Int = nativeGetWidth()
+
+    fun getHeight(): Int = nativeGetHeight()
+
+    fun close() {
+        if (nativeHandle == 0L) return
+
+        nativeDestroy(nativeHandle)
+        nativeHandle = 0L
+    }
+
+    private external fun nativeCreate(): Long
+
+    private external fun nativeDestroy(handle: Long)
+
+    private external fun nativeLoadRom(
+        handle: Long,
+        rom: ByteArray
+    ): Boolean
+
+    private external fun nativeRunFrame(handle: Long): IntArray?
+
+    private external fun nativeSetButton(
+        handle: Long,
+        button: Int,
+        pressed: Boolean
+    )
+
+    private external fun nativeReadAudio(
+        handle: Long,
+        requestedFrames: Int
+    ): ShortArray?
+
+    private external fun nativeGetWidth(): Int
+
+    private external fun nativeGetHeight(): Int
+}
