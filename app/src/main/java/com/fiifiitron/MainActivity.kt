@@ -13,18 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,27 +37,27 @@ import androidx.compose.ui.unit.sp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme {
-                FiiFiiTronConsole()
+                FiiFiiTronApp()
             }
         }
     }
 }
 
-private val NeonGreen = Color(0xFFB7F34A)
-private val BrightGreen = Color(0xFF7DDB18)
-private val DarkGreen = Color(0xFF354B19)
-private val NeonCyan = Color(0xFF00E5F2)
-private val DeepBlack = Color(0xFF05090A)
-private val PanelBlack = Color(0xFF101719)
+private val Green = Color(0xFFB8F34B)
+private val GreenLight = Color(0xFFE5FF91)
+private val GreenDark = Color(0xFF42621B)
+private val Cyan = Color(0xFF00EFFF)
+private val CyanDark = Color(0xFF006B80)
+private val Black = Color(0xFF05090B)
+private val Panel = Color(0xFF07151B)
 
 @Composable
-fun FiiFiiTronConsole() {
+fun FiiFiiTronApp() {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = DeepBlack
+        color = Black
     ) {
         Box(
             modifier = Modifier
@@ -76,9 +65,9 @@ fun FiiFiiTronConsole() {
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF10201C),
-                            DeepBlack,
-                            Color(0xFF07151B)
+                            Color(0xFF10252A),
+                            Black,
+                            Color(0xFF06130F)
                         )
                     )
                 )
@@ -87,516 +76,558 @@ fun FiiFiiTronConsole() {
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 15.dp, vertical = 22.dp),
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "FiiFiiTron",
-                    color = NeonGreen,
-                    fontSize = 31.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp
-                )
-
-                Text(
                     text = "PLAY • LINK • DREAM",
-                    color = NeonCyan,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp
+                    color = Cyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 4.sp
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(Modifier.height(17.dp))
 
-                ConsoleBody()
+                ConsoleShell()
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(Modifier.height(20.dp))
 
                 Text(
-                    text = "RETRO GAMING • FUTURE DESIGN",
-                    color = NeonCyan.copy(alpha = 0.75f),
-                    fontSize = 10.sp,
+                    text = "FiiFiiTron  •  RETRO FUTURE SYSTEM",
+                    color = Cyan.copy(alpha = 0.75f),
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 1.5.sp
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "FiiFiiTron • VERSION 1.0",
-                    color = Color.Gray,
-                    fontSize = 10.sp
-                )
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ConsoleBody() {
+private fun ConsoleShell() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 24.dp,
-                shape = RoundedCornerShape(38.dp)
-            )
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFFE0F77C),
-                        NeonGreen,
-                        Color(0xFF83B72B),
-                        Color(0xFF425D1C)
-                    )
-                ),
-                RoundedCornerShape(38.dp)
-            )
-            .border(
-                2.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color(0xFFE9FF9B),
-                        BrightGreen,
-                        DarkGreen
-                    )
-                ),
-                RoundedCornerShape(38.dp)
-            )
-            .padding(13.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Barre lumineuse supérieure
-            LedBar()
-
-            Spacer(modifier = Modifier.height(13.dp))
-
-            // Écran encastré
-            ScreenPanel()
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "FiiFiiTron",
-                color = Color(0xFF263719),
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.sp
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Commandes physiques
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DirectionPad()
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    ActionButton("B")
-                    ActionButton("A")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Commandes Select, Home et Start
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallControl("SELECT")
-
-                Spacer(modifier = Modifier.width(13.dp))
-
-                HomeButton()
-
-                Spacer(modifier = Modifier.width(13.dp))
-
-                SmallControl("START")
-            }
-
-            Spacer(modifier = Modifier.height(19.dp))
-
-            // Haut-parleur
-            SpeakerGrille()
-
-            Spacer(modifier = Modifier.height(15.dp))
-
-            LedBar()
-        }
-    }
-}
-
-@Composable
-private fun ScreenPanel() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(22.dp)
-            )
+            .shadow(30.dp, RoundedCornerShape(42.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF030607),
-                        Color(0xFF11191B),
-                        Color(0xFF020506)
+                        Color(0xFFE9FF9C),
+                        Color(0xFFB9F34B),
+                        Color(0xFF80B52B),
+                        Color(0xFF45671D)
                     )
                 ),
-                RoundedCornerShape(22.dp)
+                RoundedCornerShape(42.dp)
             )
             .border(
-                3.dp,
-                Color(0xFF202B2C),
-                RoundedCornerShape(22.dp)
+                2.dp,
+                Brush.verticalGradient(
+                    listOf(GreenLight, Green, GreenDark)
+                ),
+                RoundedCornerShape(42.dp)
             )
             .padding(9.dp)
     ) {
-        Column(
+        // Coque intérieure : deuxième niveau de profondeur
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF071B24),
-                            Color(0xFF061117),
-                            Color(0xFF0B2418)
+                            Color(0xFFD8FF70),
+                            Color(0xFF9ACD36),
+                            Color(0xFF527B20)
                         )
                     ),
-                    RoundedCornerShape(14.dp)
+                    RoundedCornerShape(35.dp)
                 )
                 .border(
                     1.dp,
-                    NeonCyan.copy(alpha = 0.35f),
-                    RoundedCornerShape(14.dp)
+                    Color(0xFFEDFFAC).copy(alpha = 0.7f),
+                    RoundedCornerShape(35.dp)
                 )
-                .padding(horizontal = 12.dp, vertical = 15.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 10.dp, vertical = 13.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                LedDot()
+                LightRail()
+
+                Spacer(Modifier.height(16.dp))
+
+                ScreenHousing()
+
+                Spacer(Modifier.height(18.dp))
+
                 Text(
-                    text = "SYSTEM ONLINE",
-                    color = NeonCyan,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "FiiFiiTron",
+                    color = Color(0xFF263B14),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
                     letterSpacing = 2.sp
                 )
-                LedDot()
+
+                Text(
+                    text = "NEON EDITION",
+                    color = Color(0xFF38551C),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DPad()
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ActionKey("B")
+                        ActionKey("A")
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallKey("SELECT")
+                    Spacer(Modifier.width(12.dp))
+                    HomeKey()
+                    Spacer(Modifier.width(12.dp))
+                    SmallKey("START")
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                Speaker()
+
+                Spacer(Modifier.height(17.dp))
+
+                LightRail()
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "FiiFiiTron",
-                color = NeonGreen,
-                fontSize = 29.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp
-            )
-
-            Text(
-                text = "PLAY • LINK • DREAM",
-                color = NeonCyan,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            )
-
-            Spacer(modifier = Modifier.height(17.dp))
-
-            ModePanel(
-                title = "CLASSIQUE",
-                subtitle = "UNE CONSOLE • UN JOUEUR"
-            )
-
-            Spacer(modifier = Modifier.height(9.dp))
-
-            ModePanel(
-                title = "LINK SOLO",
-                subtitle = "DEUX CONSOLES • UN TÉLÉPHONE"
-            )
-
-            Spacer(modifier = Modifier.height(9.dp))
-
-            ModePanel(
-                title = "GAME LINK",
-                subtitle = "DEUX TÉLÉPHONES • RÉSEAU"
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "GAME BOY  •  GAME BOY COLOR",
-                color = NeonGreen,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
         }
     }
 }
 
 @Composable
-private fun ModePanel(
-    title: String,
-    subtitle: String
-) {
-    Row(
+private fun ScreenHousing() {
+    // Le cadre noir extérieur donne l'impression d'un écran enfoncé.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 5.dp,
-                shape = RoundedCornerShape(12.dp)
-            )
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFF10221D),
-                        Color(0xFF101A20),
-                        Color(0xFF10221D)
-                    )
-                ),
-                RoundedCornerShape(12.dp)
-            )
-            .border(
-                1.dp,
-                NeonCyan.copy(alpha = 0.65f),
-                RoundedCornerShape(12.dp)
-            )
-            .clickable { }
-            .padding(horizontal = 9.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .background(NeonGreen, CircleShape)
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column {
-            Text(
-                text = title,
-                color = NeonGreen,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp
-            )
-
-            Text(
-                text = subtitle,
-                color = NeonCyan,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun DirectionPad() {
-    Box(
-        modifier = Modifier.size(112.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .width(38.dp)
-                .height(108.dp)
-                .shadow(8.dp, RoundedCornerShape(8.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF303A3C),
-                            Color(0xFF080D0E),
-                            Color(0xFF20292A)
-                        )
-                    ),
-                    RoundedCornerShape(8.dp)
-                )
-                .border(
-                    1.dp,
-                    NeonCyan.copy(alpha = 0.7f),
-                    RoundedCornerShape(8.dp)
-                )
-        )
-
-        Box(
-            modifier = Modifier
-                .width(108.dp)
-                .height(38.dp)
-                .shadow(8.dp, RoundedCornerShape(8.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0xFF303A3C),
-                            Color(0xFF080D0E),
-                            Color(0xFF20292A)
-                        )
-                    ),
-                    RoundedCornerShape(8.dp)
-                )
-                .border(
-                    1.dp,
-                    NeonCyan.copy(alpha = 0.7f),
-                    RoundedCornerShape(8.dp)
-                )
-        )
-
-        Box(
-            modifier = Modifier
-                .size(27.dp)
-                .background(
-                    Color(0xFF11191B),
-                    CircleShape
-                )
-                .border(
-                    1.dp,
-                    Color(0xFF536265),
-                    CircleShape
-                )
-        )
-    }
-}
-
-@Composable
-private fun ActionButton(label: String) {
-    Box(
-        modifier = Modifier
-            .size(62.dp)
-            .shadow(12.dp, CircleShape)
+            .shadow(15.dp, RoundedCornerShape(27.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF526267),
-                        Color(0xFF151D20),
-                        Color(0xFF05090A)
+                        Color(0xFF354548),
+                        Color(0xFF05090B),
+                        Color(0xFF202C30)
+                    )
+                ),
+                RoundedCornerShape(27.dp)
+            )
+            .border(
+                3.dp,
+                Color(0xFF10191C),
+                RoundedCornerShape(27.dp)
+            )
+            .padding(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF071C23),
+                            Color(0xFF02090D),
+                            Color(0xFF0B2119)
+                        )
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan.copy(alpha = 0.65f),
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(13.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusLed()
+
+                    Text(
+                        text = "SYSTEM ONLINE",
+                        color = Cyan,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.5.sp
+                    )
+
+                    StatusLed()
+                }
+
+                Spacer(Modifier.height(17.dp))
+
+                Text(
+                    text = "FiiFiiTron",
+                    color = Green,
+                    fontSize = 31.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+
+                Text(
+                    text = "PLAY • LINK • DREAM",
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                ModeButton(
+                    "CLASSIQUE",
+                    "UNE CONSOLE • UN JOUEUR",
+                    Green
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                ModeButton(
+                    "LINK SOLO",
+                    "DEUX CONSOLES • UN TÉLÉPHONE",
+                    Cyan
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                ModeButton(
+                    "GAME LINK",
+                    "DEUX TÉLÉPHONES • RÉSEAU",
+                    Cyan
+                )
+
+                Spacer(Modifier.height(17.dp))
+
+                Text(
+                    text = "GAME BOY  •  GAME BOY COLOR",
+                    color = Green,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(
+    title: String,
+    subtitle: String,
+    glow: Color
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(7.dp, RoundedCornerShape(13.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF17272A),
+                        Color(0xFF071115),
+                        Color(0xFF101E20)
+                    )
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .border(
+                1.5.dp,
+                glow.copy(alpha = 0.85f),
+                RoundedCornerShape(13.dp)
+            )
+            .clickable { }
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .shadow(7.dp, CircleShape)
+                    .background(glow, CircleShape)
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column {
+                Text(
+                    text = title,
+                    color = Green,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = subtitle,
+                    color = Cyan,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DPad() {
+    Box(
+        modifier = Modifier
+            .size(126.dp)
+            .shadow(13.dp, CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        Color(0xFFBFFF55),
+                        Color(0xFF79A92B),
+                        Color(0xFF38551A)
                     )
                 ),
                 CircleShape
             )
             .border(
-                3.dp,
-                Brush.linearGradient(
+                2.dp,
+                Color(0xFFDAFF79),
+                CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(42.dp)
+                .height(112.dp)
+                .shadow(8.dp, RoundedCornerShape(9.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF46565A),
+                            Color(0xFF101719),
+                            Color(0xFF303E41)
+                        )
+                    ),
+                    RoundedCornerShape(9.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan.copy(alpha = 0.9f),
+                    RoundedCornerShape(9.dp)
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .width(112.dp)
+                .height(42.dp)
+                .shadow(8.dp, RoundedCornerShape(9.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF46565A),
+                            Color(0xFF101719),
+                            Color(0xFF303E41)
+                        )
+                    ),
+                    RoundedCornerShape(9.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan.copy(alpha = 0.9f),
+                    RoundedCornerShape(9.dp)
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            Color(0xFF354449),
+                            Color(0xFF070C0E)
+                        )
+                    ),
+                    CircleShape
+                )
+                .border(1.dp, Color(0xFF65777A), CircleShape)
+        )
+    }
+}
+
+@Composable
+private fun ActionKey(label: String) {
+    Box(
+        modifier = Modifier
+            .size(70.dp)
+            .shadow(14.dp, CircleShape)
+            .background(
+                Brush.radialGradient(
                     listOf(
-                        NeonCyan,
-                        Color(0xFF087D91),
-                        NeonCyan
+                        Color(0xFF52676B),
+                        Color(0xFF182428),
+                        Color(0xFF030809)
                     )
                 ),
+                CircleShape
+            )
+            .border(
+                4.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF9CFFFF),
+                        Cyan,
+                        CyanDark,
+                        Color(0xFF003B4A)
+                    )
+                ),
+                CircleShape
+            )
+            .padding(5.dp)
+            .border(
+                1.dp,
+                Color(0xFF8AFFFF).copy(alpha = 0.65f),
                 CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = NeonCyan,
-            fontSize = 23.sp,
+            color = Cyan,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Black
         )
     }
 }
 
 @Composable
-private fun SmallControl(label: String) {
+private fun SmallKey(label: String) {
     Box(
         modifier = Modifier
-            .width(62.dp)
-            .height(24.dp)
-            .shadow(5.dp, RoundedCornerShape(20.dp))
+            .width(72.dp)
+            .height(29.dp)
+            .shadow(8.dp, RoundedCornerShape(20.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF303B3C),
-                        Color(0xFF090E10)
+                        Color(0xFF506064),
+                        Color(0xFF10191C),
+                        Color(0xFF05090A)
                     )
                 ),
                 RoundedCornerShape(20.dp)
             )
             .border(
-                1.dp,
-                NeonCyan.copy(alpha = 0.8f),
+                2.dp,
+                Cyan.copy(alpha = 0.85f),
                 RoundedCornerShape(20.dp)
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = NeonCyan,
+            color = Cyan,
             fontSize = 8.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Black
         )
     }
 }
 
 @Composable
-private fun HomeButton() {
+private fun HomeKey() {
     Box(
         modifier = Modifier
-            .size(43.dp)
-            .shadow(8.dp, CircleShape)
+            .size(53.dp)
+            .shadow(13.dp, CircleShape)
             .background(
-                Brush.verticalGradient(
+                Brush.radialGradient(
                     listOf(
-                        Color(0xFF29383A),
-                        Color(0xFF060B0D)
+                        Color(0xFF3A565B),
+                        Color(0xFF101A1D),
+                        Color(0xFF030708)
                     )
                 ),
                 CircleShape
             )
             .border(
-                2.dp,
-                NeonCyan,
+                3.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFB9FFFF),
+                        Cyan,
+                        CyanDark
+                    )
+                ),
                 CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "⌂",
-            color = NeonCyan,
-            fontSize = 25.sp,
+            color = Cyan,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Black
         )
     }
 }
 
 @Composable
-private fun SpeakerGrille() {
+private fun Speaker() {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         repeat(3) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                repeat(7) {
+                repeat(9) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
+                            .size(6.dp)
+                            .shadow(2.dp, CircleShape)
                             .background(
-                                Color(0xFF25331B),
+                                Color(0xFF263B19),
                                 CircleShape
                             )
                             .border(
                                 0.5.dp,
-                                Color(0xFF647C30),
+                                Color(0xFF799C38),
                                 CircleShape
                             )
                     )
@@ -607,82 +638,73 @@ private fun SpeakerGrille() {
 }
 
 @Composable
-private fun LedBar() {
-    val transition = rememberInfiniteTransition(label = "ledBar")
+private fun LightRail() {
+    val transition = rememberInfiniteTransition(label = "rail")
 
-    val pulse = transition.animateFloat(
+    val brightness = transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = 1300,
+                durationMillis = 1100,
                 easing = FastOutSlowInEasing
             ),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "ledPulse"
+        label = "railBrightness"
     )
 
     Box(
         modifier = Modifier
-            .width(115.dp)
-            .height(9.dp)
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(20.dp)
-            )
+            .width(125.dp)
+            .height(10.dp)
             .graphicsLayer {
-                alpha = pulse.value
+                alpha = brightness.value
             }
+            .shadow(14.dp, RoundedCornerShape(20.dp))
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        Color(0xFF007D91),
-                        NeonCyan,
-                        Color(0xFF8AFFFF),
-                        NeonCyan,
-                        Color(0xFF007D91)
+                        CyanDark,
+                        Cyan,
+                        Color(0xFFD4FFFF),
+                        Cyan,
+                        CyanDark
                     )
                 ),
                 RoundedCornerShape(20.dp)
             )
             .border(
                 1.dp,
-                Color(0xFFB8FFFF),
+                Color(0xFFC9FFFF),
                 RoundedCornerShape(20.dp)
             )
     )
 }
 
 @Composable
-private fun LedDot() {
-    val transition = rememberInfiniteTransition(label = "ledDot")
+private fun StatusLed() {
+    val transition = rememberInfiniteTransition(label = "status")
 
-    val pulse = transition.animateFloat(
-        initialValue = 0.3f,
+    val alpha = transition.animateFloat(
+        initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 900,
-                easing = FastOutSlowInEasing
-            ),
+            animation = tween(850),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "dotPulse"
+        label = "statusAlpha"
     )
 
     Box(
         modifier = Modifier
-            .size(9.dp)
+            .size(10.dp)
             .graphicsLayer {
-                alpha = pulse.value
-                scaleX = 0.85f + pulse.value * 0.25f
-                scaleY = 0.85f + pulse.value * 0.25f
+                this.alpha = alpha.value
+                scaleX = 0.8f + alpha.value * 0.2f
+                scaleY = 0.8f + alpha.value * 0.2f
             }
-            .shadow(8.dp, CircleShape)
-            .background(
-                NeonCyan,
-                CircleShape
-            )
+            .shadow(9.dp, CircleShape)
+            .background(Cyan, CircleShape)
     )
 }
