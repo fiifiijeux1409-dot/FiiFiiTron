@@ -33,6 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -92,6 +95,16 @@ fun FiiFiiTronApp() {
         mutableStateOf<String?>(null)
     }
 
+    var playingRom by remember {
+        mutableStateOf<ByteArray?>(null)
+    }
+
+    var playingGameName by remember {
+        mutableStateOf("")
+    }
+
+    val coroutineScope = rememberCoroutineScope()
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -103,7 +116,7 @@ fun FiiFiiTronApp() {
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: SecurityException) {
-                // L'accès peut déjà être accordé par le fournisseur.
+                // L'accès peut déjà être accordé.
             }
 
             val imported = storage.add(uri)
@@ -142,7 +155,9 @@ fun FiiFiiTronApp() {
     }
 
     fun playSelectedCartridge() {
-        if (cartridges.isEmpty()) {
+        val cartridge = cartridges.getOrNull(selectedCartridge)
+
+        if (cartridge == null) {
             Toast.makeText(
                 context,
                 "Ajoute d'abord une cartouche.",
@@ -152,11 +167,28 @@ fun FiiFiiTronApp() {
             return
         }
 
-        Toast.makeText(
-            context,
-            "Cartouche sélectionnée. Le moteur sera connecté ensuite.",
-            Toast.LENGTH_SHORT
-        ).show()
+        coroutineScope.launch {
+            Toast.makeText(
+                context,
+                "Chargement de la cartouche...",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            val rom = withContext(Dispatchers.IO) {
+                storage.readRom(cartridge)
+            }
+
+            if (rom == null || rom.isEmpty()) {
+                Toast.makeText(
+                    context,
+                    "Impossible de lire cette cartouche.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                playingGameName = cartridge.name
+                playingRom = rom
+            }
+        }
     }
 
     fun validateSelection() {
@@ -220,15 +252,40 @@ fun FiiFiiTronApp() {
                             it.toCartridgeGame()
                         },
                         selectedCartridge = selectedCartridge,
-                        onImport = { importCartridge() },
-                        onPlay = { playSelectedCartridge() },
-                        onPrevious = { moveCartridge(-1) },
-                        onNext = { moveCartridge(1) },
-                        onUp = { moveSelection(-1) },
-                        onDown = { moveSelection(1) },
-                        onValidate = { validateSelection() },
-                        onBack = { goBack() },
-                        onHome = { activeMode = null }
+                        playingRom = playingRom,
+                        playingGameName = playingGameName,
+                        onExitGame = {
+                            playingRom = null
+                        },
+                        onImport = {
+                            importCartridge()
+                        },
+                        onPlay = {
+                            playSelectedCartridge()
+                        },
+                        onPrevious = {
+                            moveCartridge(-1)
+                        },
+                        onNext = {
+                            moveCartridge(1)
+                        },
+                        onUp = {
+                            moveSelection(-1)
+                        },
+                        onDown = {
+                            moveSelection(1)
+                        },
+                        onValidate = {
+                            validateSelection()
+                        },
+                        onBack = {
+                            goBack()
+                        },
+                        onHome = {
+                            if (playingRom == null) {
+                                activeMode = null
+                            }
+                        }
                     )
                 }
             }
@@ -242,6 +299,9 @@ private fun ConsoleShell(
     activeMode: String?,
     games: List<CartridgeGame>,
     selectedCartridge: Int,
+    playingRom: ByteArray?,
+    playingGameName: String,
+    onExitGame: () -> Unit,
     onImport: () -> Unit,
     onPlay: () -> Unit,
     onPrevious: () -> Unit,
@@ -313,6 +373,9 @@ private fun ConsoleShell(
                     onSelect = { },
                     games = games,
                     selectedCartridge = selectedCartridge,
+                    playingRom = playingRom,
+                    playingGameName = playingGameName,
+                    onExitGame = onExitGame,
                     onImport = onImport,
                     onPlay = onPlay,
                     onPrevious = onPrevious,
@@ -394,6 +457,9 @@ private fun ScreenHousing(
     onSelect: (Int) -> Unit,
     games: List<CartridgeGame>,
     selectedCartridge: Int,
+    playingRom: ByteArray?,
+    playingGameName: String,
+    onExitGame: () -> Unit,
     onImport: () -> Unit,
     onPlay: () -> Unit,
     onPrevious: () -> Unit,
@@ -463,7 +529,13 @@ private fun ScreenHousing(
 
             Spacer(Modifier.height(10.dp))
 
-            if (activeMode == null) {
+            if (playingRom != null) {
+                ClassicGameScreen(
+                    romData = playingRom,
+                    gameName = playingGameName,
+                    onExit = onExitGame
+                )
+            } else if (activeMode == null) {
                 Text(
                     "FiiFiiTron",
                     color = Green,
