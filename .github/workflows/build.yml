@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Compiler FiiFiiTron
+    name: Compiler FiiFiiTron et SameBoy
     runs-on: ubuntu-22.04
 
     steps:
@@ -32,7 +32,51 @@ jobs:
 
       - name: Installer les composants Android
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Installer les outils natifs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang make git
+
+      - name: Télécharger cppp
+        run: |
+          git clone --depth 1 https://github.com/LIJI32/cppp.git /tmp/cppp
+          make -C /tmp/cppp
+          echo "/tmp/cppp" >> "$GITHUB_PATH"
+
+      - name: Télécharger SameBoy
+        run: |
+          git clone --depth 1 --branch v1.0.3 https://github.com/LIJI32/SameBoy.git /tmp/SameBoy
+
+      - name: Compiler SameBoy pour Android ARM64
+        run: |
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          CC="$TOOLCHAIN/aarch64-linux-android26-clang"
+          STRIP="$TOOLCHAIN/llvm-strip"
+
+          make -C /tmp/SameBoy \
+            lib \
+            CONF=release \
+            CC="$CC" \
+            STRIP="$STRIP" \
+            -j2
+
+          test -f /tmp/SameBoy/build/lib/libsameboy.so
+          test -f /tmp/SameBoy/build/include/sameboy/gb.h
+
+      - name: Installer les fichiers SameBoy dans le projet
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/cpp/include/sameboy
+
+          cp /tmp/SameBoy/build/lib/libsameboy.so \
+            app/src/main/jniLibs/arm64-v8a/
+
+          cp /tmp/SameBoy/build/include/sameboy/*.h \
+            app/src/main/cpp/include/sameboy/
 
       - name: Installer Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
