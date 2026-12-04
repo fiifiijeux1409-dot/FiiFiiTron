@@ -16,13 +16,6 @@ constexpr int SCREEN_HEIGHT = 144;
 constexpr int AUDIO_SAMPLE_RATE = 48000;
 constexpr int AUDIO_BUFFER_FRAMES = 16384;
 
-// Codes diagnostic image :
-// 0 = aucune erreur
-// 1 = handle invalide
-// 2 = moteur SameBoy absent
-// 3 = allocation du tableau Android impossible
-// 4 = erreur pendant le transfert des pixels
-
 struct Emulator {
     GB_gameboy_t* gb = nullptr;
 
@@ -38,6 +31,7 @@ struct Emulator {
     std::mutex audioMutex;
 
     std::atomic<int> lastFrameError{0};
+    bool romLoaded = false;
 };
 
 uint32_t encodePixel(
@@ -89,6 +83,59 @@ Emulator* getEmulator(jlong handle) {
     return reinterpret_cast<Emulator*>(
         static_cast<intptr_t>(handle)
     );
+}
+
+/*
+ * Démarrage logiciel Game Boy Color.
+ *
+ * En l'absence de BIOS externe, on place directement
+ * le processeur dans son état de sortie du démarrage.
+ * Le jeu commence à l'adresse habituelle 0x0100.
+ */
+bool initializeAfterBoot(GB_gameboy_t* gb) {
+    if (gb == nullptr) {
+        return false;
+    }
+
+    GB_reset(gb);
+
+    GB_registers_t* registers = GB_get_registers(gb);
+
+    if (registers == nullptr) {
+        return false;
+    }
+
+    // Registres CPU au démarrage d'une Game Boy Color.
+    registers->af = 0x1180;
+    registers->bc = 0x0000;
+    registers->de = 0xFF56;
+    registers->hl = 0x000D;
+    registers->sp = 0xFFFE;
+    registers->pc = 0x0100;
+
+    // Désactiver la zone BIOS.
+    GB_write_memory(gb, 0xFF50, 0x01);
+
+    // État vidéo initial.
+    GB_write_memory(gb, 0xFF40, 0x91);
+    GB_write_memory(gb, 0xFF41, 0x00);
+    GB_write_memory(gb, 0xFF42, 0x00);
+    GB_write_memory(gb, 0xFF43, 0x00);
+    GB_write_memory(gb, 0xFF45, 0x00);
+    GB_write_memory(gb, 0xFF47, 0xFC);
+    GB_write_memory(gb, 0xFF48, 0xFF);
+    GB_write_memory(gb, 0xFF49, 0xFF);
+    GB_write_memory(gb, 0xFF4A, 0x00);
+    GB_write_memory(gb, 0xFF4B, 0x00);
+
+    // Banques mémoire Game Boy Color.
+    GB_write_memory(gb, 0xFF4F, 0x00);
+    GB_write_memory(gb, 0xFF70, 0x01);
+
+    // Interruptions désactivées au départ.
+    GB_write_memory(gb, 0xFFFF, 0x00);
+
+    return true;
 }
 
 } // namespace
@@ -185,7 +232,8 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
 
     const jsize length = env->GetArrayLength(rom);
 
-    if (length <= 0) {
+    // Une ROM Game Boy doit au minimum contenir son en-tête.
+    if (length < 0x150) {
         return JNI_FALSE;
     }
 
@@ -195,24 +243,63 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
         return JNI_FALSE;
     }
 
+    bool success = false;
+
     {
         std::lock_guard<std::mutex> lock(emulator->coreMutex);
 
-        if (emulator->gb == nullptr) {
-            env->ReleaseByteArrayElements(rom, bytes, JNI_ABORT);
-            return JNI_FALSE;
-        }
+        if (emulator->gb != nullptr) {
 
-        GB_load_rom_from_buffer(
-            emulator->gb,
-            reinterpret_cast<const uint8_t*>(bytes),
-            static_cast<size_t>(length)
-        );
+            emulator->romLoaded = false;
+            emulator->lastFrameError.store(0);
+
+            {
+                std::lock_guard<std::mutex> audioLock(
+                    emulator->audioMutex
+                );
+
+                emulator->audioReadPosition = 0;
+                emulator->audioWritePosition = 0;
+                emulator->audioFrameCount = 0;
+            }
+
+            // Chargement de la cartouche.
+            GB_load_rom_from_buffer(
+                emulator->gb,
+                reinterpret_cast<const uint8_t*>(bytes),
+                static_cast<size_t>(length)
+            );
+
+            // Vérification que SameBoy possède bien une ROM.
+            size_t loadedSize = 0;
+
+            void* loadedRom = GB_get_direct_access(
+                emulator->gb,
+                GB_DIRECT_ACCESS_ROM,
+                &loadedSize,
+                nullptr
+            );
+
+            if (loadedRom != nullptr && loadedSize >= 0x150) {
+
+                // Démarrage logiciel sans BIOS externe.
+                success = initializeAfterBoot(emulator->gb);
+
+                if (success) {
+                    emulator->romLoaded = true;
+                    emulator->pixels.fill(0xFF000000u);
+                }
+            }
+        }
     }
 
-    env->ReleaseByteArrayElements(rom, bytes, JNI_ABORT);
+    env->ReleaseByteArrayElements(
+        rom,
+        bytes,
+        JNI_ABORT
+    );
 
-    return JNI_TRUE;
+    return success ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jintArray JNICALL
@@ -239,6 +326,12 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
             return nullptr;
         }
 
+        if (!emulator->romLoaded) {
+            emulator->lastFrameError.store(5);
+            return nullptr;
+        }
+
+        // Exécution d'une image complète du jeu.
         GB_run_frame(emulator->gb);
 
         for (size_t i = 0; i < frame.size(); i++) {
@@ -318,7 +411,7 @@ Java_com_fiifiitron_NativeEmulator_nativeSetButton(
 
     std::lock_guard<std::mutex> lock(emulator->coreMutex);
 
-    if (emulator->gb != nullptr) {
+    if (emulator->gb != nullptr && emulator->romLoaded) {
         GB_set_key_state(
             emulator->gb,
             buttons[button],
@@ -405,3 +498,4 @@ Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
 }
 
 } // extern "C"
+ 
