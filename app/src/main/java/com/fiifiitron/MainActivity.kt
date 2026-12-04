@@ -276,7 +276,10 @@ fun FiiFiiTronApp() {
                             moveSelection(1)
                         },
                         onValidate = {
-                            validateSelection()
+                            // Le bouton A ne doit pas relancer la ROM en cours.
+                            if (playingRom == null) {
+                                validateSelection()
+                            }
                         },
                         onBack = {
                             goBack()
