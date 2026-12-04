@@ -1,10 +1,9 @@
+
 package com.fiifiitron
 
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -40,45 +39,28 @@ fun GameLinkSetupScreen(
     onConnected: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    val connection = GameLinkSession.connection
+
+    val isConnected = GameLinkSession.isConnected
+    val isWaiting = GameLinkSession.isWaiting
+    val isConnecting = GameLinkSession.isConnecting
+
+    val statusText = GameLinkSession.statusMessage
+    val receivedMessage = GameLinkSession.receivedMessage
 
     var hostAddress by remember { mutableStateOf("") }
-    var statusText by remember { mutableStateOf("CHOISIS TON RÔLE") }
-    var isConnected by remember { mutableStateOf(false) }
-    var isWaiting by remember { mutableStateOf(false) }
-    var isConnecting by remember { mutableStateOf(false) }
-    var receivedMessage by remember { mutableStateOf("") }
+
     var localAddress by remember {
-        mutableStateOf(getLocalWifiAddress(context) ?: "IP INDISPONIBLE")
-    }
-
-    val connection = remember {
-        WifiLinkConnection(
-            object : WifiLinkConnection.Listener {
-                override fun onStatusChanged(
-                    status: WifiLinkConnection.Status,
-                    message: String
-                ) {
-                    mainHandler.post {
-                        statusText = message
-                        isConnected = status == WifiLinkConnection.Status.CONNECTED
-                        isWaiting = status == WifiLinkConnection.Status.WAITING_FOR_PLAYER
-                        isConnecting = status == WifiLinkConnection.Status.CONNECTING
-                        if (isConnected) onConnected()
-                    }
-                }
-
-                override fun onMessageReceived(message: String) {
-                    mainHandler.post {
-                        receivedMessage = message
-                    }
-                }
-            }
+        mutableStateOf(
+            getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
         )
     }
 
-    DisposableEffect(connection) {
-        onDispose { connection.close() }
+    LaunchedEffect(isConnected) {
+        if (isConnected) {
+            onConnected()
+        }
     }
 
     Column(
@@ -134,10 +116,16 @@ fun GameLinkSetupScreen(
         Spacer(Modifier.height(7.dp))
 
         LinkActionButton(
-            text = if (isWaiting) "EN ATTENTE DU JOUEUR..." else "CRÉER UNE PARTIE",
+            text = if (isWaiting) {
+                "EN ATTENTE DU JOUEUR..."
+            } else {
+                "CRÉER UNE PARTIE"
+            },
             enabled = !isConnected && !isWaiting && !isConnecting,
             onClick = {
-                localAddress = getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
+                localAddress =
+                    getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
+
                 connection.startHost()
             }
         )
@@ -159,9 +147,15 @@ fun GameLinkSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             enabled = !isConnected && !isConnecting,
-            label = { Text("Adresse IP du téléphone hôte") },
-            placeholder = { Text("Exemple : 192.168.1.25") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            label = {
+                Text("Adresse IP du téléphone hôte")
+            },
+            placeholder = {
+                Text("Exemple : 192.168.1.25")
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal
+            ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
@@ -176,9 +170,15 @@ fun GameLinkSetupScreen(
         Spacer(Modifier.height(7.dp))
 
         LinkActionButton(
-            text = if (isConnecting) "CONNEXION..." else "REJOINDRE",
+            text = if (isConnecting) {
+                "CONNEXION..."
+            } else {
+                "REJOINDRE"
+            },
             enabled = !isConnected && !isConnecting && !isWaiting,
-            onClick = { connection.joinHost(hostAddress) }
+            onClick = {
+                connection.joinHost(hostAddress)
+            }
         )
 
         Spacer(Modifier.height(13.dp))
@@ -193,6 +193,7 @@ fun GameLinkSetupScreen(
 
         if (receivedMessage.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
+
             Text(
                 "REÇU : $receivedMessage",
                 color = Color.White,
@@ -203,6 +204,7 @@ fun GameLinkSetupScreen(
 
         if (isConnected) {
             Spacer(Modifier.height(8.dp))
+
             Text(
                 "LIAISON WI-FI ÉTABLIE",
                 color = LinkGreen,
@@ -226,7 +228,6 @@ fun GameLinkSetupScreen(
 
 /**
  * Récupère l'adresse IPv4 du Wi-Fi actif.
- * Le repli par interfaces réseau évite de dépendre d'un nom d'interface précis.
  */
 private fun getLocalWifiAddress(context: Context): String? {
     try {
@@ -234,9 +235,11 @@ private fun getLocalWifiAddress(context: Context): String? {
             context.getSystemService(ConnectivityManager::class.java)
 
         val activeNetwork = connectivityManager?.activeNetwork
+
         if (activeNetwork != null) {
             val capabilities =
                 connectivityManager.getNetworkCapabilities(activeNetwork)
+
             val isWifi = capabilities?.hasTransport(
                 NetworkCapabilities.TRANSPORT_WIFI
             ) == true
@@ -247,6 +250,7 @@ private fun getLocalWifiAddress(context: Context): String? {
 
                 linkProperties?.linkAddresses?.forEach { linkAddress ->
                     val address = linkAddress.address
+
                     if (address is Inet4Address &&
                         !address.isLoopbackAddress &&
                         address.isSiteLocalAddress
@@ -261,18 +265,25 @@ private fun getLocalWifiAddress(context: Context): String? {
 
     try {
         val interfaces = NetworkInterface.getNetworkInterfaces()
+
         while (interfaces.hasMoreElements()) {
             val networkInterface = interfaces.nextElement()
+
             if (!networkInterface.isUp ||
                 networkInterface.isLoopback ||
-                networkInterface.name.startsWith("rmnet", ignoreCase = true)
+                networkInterface.name.startsWith(
+                    "rmnet",
+                    ignoreCase = true
+                )
             ) {
                 continue
             }
 
             val addresses = networkInterface.inetAddresses
+
             while (addresses.hasMoreElements()) {
                 val address = addresses.nextElement()
+
                 if (address is Inet4Address &&
                     !address.isLoopbackAddress &&
                     address.isSiteLocalAddress
@@ -307,7 +318,11 @@ private fun LinkActionButton(
             ),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) Color(0xFF10262B) else Color(0xFF1B351B),
+            containerColor = if (secondary) {
+                Color(0xFF10262B)
+            } else {
+                Color(0xFF1B351B)
+            },
             contentColor = if (secondary) LinkCyan else LinkGreen,
             disabledContainerColor = Color(0xFF182020),
             disabledContentColor = Color.Gray
