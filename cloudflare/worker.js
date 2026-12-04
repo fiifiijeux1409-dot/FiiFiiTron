@@ -5,19 +5,27 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Vérification du serveur
     if (url.pathname === "/") {
       return new Response(
         "FiiFiiTron GAME LINK WEB - ONLINE",
-        { headers: { "Content-Type": "text/plain; charset=utf-8" } }
+        {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8"
+          }
+        }
       );
     }
 
-    // Création d'une salle privée
     if (url.pathname === "/api/create") {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+      const randomBytes = crypto.getRandomValues(
+        new Uint8Array(8)
+      );
+
       const code = Array.from(
-        crypto.getRandomValues(new Uint8Array(4)),
-        b => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]
+        randomBytes,
+        byte => alphabet[byte % alphabet.length]
       ).join("");
 
       const wsUrl = new URL(`/room/${code}`, url);
@@ -31,7 +39,6 @@ export default {
       });
     }
 
-    // Connexion à une salle
     const match = url.pathname.match(/^\/room\/([A-Z0-9]{8})$/);
 
     if (match) {
@@ -68,6 +75,7 @@ export class GameRoom extends DurableObject {
     }
 
     const player = existing.length + 1;
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -100,7 +108,7 @@ export class GameRoom extends DurableObject {
         try {
           socket.send(message);
         } catch (_) {
-          // Ignore les connexions déjà fermées
+          // Connexion déjà fermée
         }
       }
     }
