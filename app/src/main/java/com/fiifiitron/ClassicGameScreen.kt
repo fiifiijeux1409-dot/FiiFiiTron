@@ -1,10 +1,14 @@
-
 package com.fiifiitron
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +40,15 @@ fun ClassicGameScreen(
     onExit: () -> Unit,
     onEmulatorReady: (NativeEmulator?) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val saveStorage = remember {
+        SaveStorage(context)
+    }
+
+    var folderReady by remember {
+        mutableStateOf(saveStorage.hasSelectedDirectory())
+    }
+
     var frameImage by remember {
         mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     }
@@ -47,7 +61,48 @@ fun ClassicGameScreen(
         mutableStateOf<NativeEmulator?>(null)
     }
 
-    LaunchedEffect(romData) {
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+
+        if (uri != null) {
+            val saved = saveStorage.setSelectedDirectory(uri)
+
+            if (saved) {
+                Toast.makeText(
+                    context,
+                    "DOSSIER DE SAUVEGARDE ENREGISTRÉ",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "IMPOSSIBLE D'ACCÉDER AU DOSSIER",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "DOSSIER NON SÉLECTIONNÉ : SAUVEGARDES INACTIVES",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        folderReady = true
+    }
+
+    LaunchedEffect(Unit) {
+        if (!saveStorage.hasSelectedDirectory()) {
+            folderPicker.launch(null)
+        }
+    }
+
+    LaunchedEffect(romData, folderReady) {
+        if (!folderReady) {
+            return@LaunchedEffect
+        }
+
         var audioTrack: AudioTrack? = null
         val sessionEmulator = NativeEmulator()
 
@@ -195,6 +250,15 @@ fun ClassicGameScreen(
             contentAlignment = Alignment.Center
         ) {
             when {
+                !folderReady -> {
+                    Text(
+                        "CHOISIS TON DOSSIER...",
+                        color = GameGreen,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
                 frameImage != null -> {
                     Image(
                         bitmap = frameImage!!,
