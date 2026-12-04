@@ -1,6 +1,5 @@
 package com.fiifiitron
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -26,12 +25,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 private val GameGreen = Color(0xFFB8F34B)
 private val GameBlack = Color(0xFF05090B)
+
+private const val AUTO_SAVE_INTERVAL_MS = 120_000L
 
 @Composable
 fun ClassicGameScreen(
@@ -41,6 +43,7 @@ fun ClassicGameScreen(
     onEmulatorReady: (NativeEmulator?) -> Unit = {}
 ) {
     val context = LocalContext.current
+
     val saveStorage = remember {
         SaveStorage(context)
     }
@@ -98,7 +101,7 @@ fun ClassicGameScreen(
         }
     }
 
-    LaunchedEffect(romData, folderReady) {
+    LaunchedEffect(romData, gameName, folderReady) {
         if (!folderReady) {
             return@LaunchedEffect
         }
@@ -140,6 +143,48 @@ fun ClassicGameScreen(
                     "ÉCHEC CHARGEMENT ROM : ${romData.size} OCTETS"
                 return@LaunchedEffect
             }
+
+            // Recherche d'une sauvegarde existante.
+            val savedData = withContext(Dispatchers.IO) {
+                saveStorage.readSave(gameName, romData)
+            }
+
+            // Restauration des données de cartouche et du RTC.
+            if (savedData != null) {
+                val restored = withContext(Dispatchers.Default) {
+                    sessionEmulator.loadBattery(savedData)
+                }
+
+                if (restored) {
+                    Toast.makeText(
+                        context,
+                        "SAUVEGARDE RESTAURÉE",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "IMPOSSIBLE DE RESTAURER LA SAUVEGARDE",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            suspend fun saveCurrentGame() {
+                val batteryData = withContext(Dispatchers.Default) {
+                    sessionEmulator.saveBattery()
+                } ?: return
+
+                withContext(Dispatchers.IO) {
+                    saveStorage.writeSave(
+                        gameName,
+                        romData,
+                        batteryData
+                    )
+                }
+            }
+
+            var lastSaveTime = System.currentTimeMillis()
 
             val minBuffer = AudioTrack.getMinBufferSize(
                 48000,
@@ -206,6 +251,15 @@ fun ClassicGameScreen(
                 }
 
                 frameImage = bitmap
+
+                // Sauvegarde automatique toutes les deux minutes.
+                val now = System.currentTimeMillis()
+
+                if (now - lastSaveTime >= AUTO_SAVE_INTERVAL_MS) {
+                    saveCurrentGame()
+                    lastSaveTime = System.currentTimeMillis()
+                }
+
                 withFrameNanos { }
             }
 
@@ -217,6 +271,26 @@ fun ClassicGameScreen(
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
 
         } finally {
+            // Sauvegarde finale, même si l'écran de jeu est fermé.
+            try {
+                withContext(NonCancellable) {
+                    val batteryData = withContext(Dispatchers.Default) {
+                        sessionEmulator.saveBattery()
+                    }
+
+                    if (batteryData != null) {
+                        withContext(Dispatchers.IO) {
+                            saveStorage.writeSave(
+                                gameName,
+                                romData,
+                                batteryData
+                            )
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
             if (activeEmulator === sessionEmulator) {
                 activeEmulator = null
                 onEmulatorReady(null)
@@ -229,7 +303,7 @@ fun ClassicGameScreen(
             } catch (_: Exception) {
             }
 
-            withContext(Dispatchers.Default) {
+            withContext(NonCancellable + Dispatchers.Default) {
                 sessionEmulator.close()
             }
         }
