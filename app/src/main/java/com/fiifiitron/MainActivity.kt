@@ -656,3 +656,740 @@ private fun ScreenHousing(
         }
     }
 }
+
+
+@Composable
+private fun ModeButton(
+    title: String,
+    subtitle: String,
+    glow: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "selection")
+
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "menuPress"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
+            .shadow(
+                if (pressed) 5.dp else if (selected) 12.dp else 5.dp,
+                RoundedCornerShape(13.dp)
+            )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF17272A),
+                        Color(0xFF071115),
+                        Color(0xFF101E20)
+                    )
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                glow.copy(
+                    alpha = if (selected) pulse else 0.75f
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() }
+            .padding(horizontal = 11.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .shadow(
+                    if (selected) 10.dp else 3.dp,
+                    CircleShape
+                )
+                .background(
+                    if (selected) glow else glow.copy(alpha = 0.7f),
+                    CircleShape
+                )
+        )
+
+        Spacer(Modifier.width(12.dp))
+
+        Column {
+            Text(
+                title,
+                color = if (selected) GreenLight else Green,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp
+            )
+
+            Spacer(Modifier.height(3.dp))
+
+            Text(
+                subtitle,
+                color = Cyan,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun DPad(
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onGameDirection: ((Int, Boolean) -> Unit)? = null
+) {
+    val upInteraction = remember {
+        MutableInteractionSource()
+    }
+
+    val downInteraction = remember {
+        MutableInteractionSource()
+    }
+
+    val upPressed by upInteraction.collectIsPressedAsState()
+    val downPressed by downInteraction.collectIsPressedAsState()
+
+    val verticalScale by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 0.91f else 1f,
+        animationSpec = tween(85),
+        label = "dpadVerticalPress"
+    )
+
+    val horizontalScale by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 0.94f else 1f,
+        animationSpec = tween(85),
+        label = "dpadHorizontalPress"
+    )
+
+    val ringGlow by animateFloatAsState(
+        targetValue = if (upPressed || downPressed) 1f else 0.72f,
+        animationSpec = tween(100),
+        label = "dpadRingGlow"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(124.dp)
+            .shadow(15.dp, CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        Color(0xFF42F7FF),
+                        Color(0xFF008DAA),
+                        Color(0xFF003B54)
+                    )
+                ),
+                CircleShape
+            )
+            .border(
+                3.dp,
+                Cyan.copy(alpha = ringGlow),
+                CircleShape
+            )
+            .padding(7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .width(42.dp)
+                .height(110.dp)
+                .graphicsLayer {
+                    scaleX = horizontalScale
+                    scaleY = verticalScale
+                    translationY =
+                        if (upPressed) -2f
+                        else if (downPressed) 2f
+                        else 0f
+                }
+                .shadow(8.dp, RoundedCornerShape(9.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF52676B),
+                            Color(0xFF101719),
+                            Color(0xFF303E41)
+                        )
+                    ),
+                    RoundedCornerShape(9.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan,
+                    RoundedCornerShape(9.dp)
+                )
+        )
+
+        Box(
+            Modifier
+                .width(110.dp)
+                .height(42.dp)
+                .graphicsLayer {
+                    scaleX = horizontalScale
+                    scaleY = verticalScale
+                }
+                .shadow(8.dp, RoundedCornerShape(9.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF52676B),
+                            Color(0xFF101719),
+                            Color(0xFF303E41)
+                        )
+                    ),
+                    RoundedCornerShape(9.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan,
+                    RoundedCornerShape(9.dp)
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .width(42.dp)
+                .height(48.dp)
+                .then(
+                    if (onGameDirection != null) {
+                        Modifier.pointerInput(onGameDirection) {
+                            detectTapGestures(
+                                onPress = {
+                                    onGameDirection(2, true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onGameDirection(2, false)
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier.clickable(
+                            interactionSource = upInteraction,
+                            indication = null
+                        ) { onUp() }
+                    }
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .width(42.dp)
+                .height(48.dp)
+                .then(
+                    if (onGameDirection != null) {
+                        Modifier.pointerInput(onGameDirection) {
+                            detectTapGestures(
+                                onPress = {
+                                    onGameDirection(3, true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onGameDirection(3, false)
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier.clickable(
+                            interactionSource = downInteraction,
+                            indication = null
+                        ) { onDown() }
+                    }
+                )
+        )
+
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(48.dp)
+                .height(42.dp)
+                .then(
+                    if (onGameDirection != null) {
+                        Modifier.pointerInput(onGameDirection) {
+                            detectTapGestures(
+                                onPress = {
+                                    onGameDirection(1, true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onGameDirection(1, false)
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier.clickable { onLeft() }
+                    }
+                )
+        )
+
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .width(48.dp)
+                .height(42.dp)
+                .then(
+                    if (onGameDirection != null) {
+                        Modifier.pointerInput(onGameDirection) {
+                            detectTapGestures(
+                                onPress = {
+                                    onGameDirection(0, true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onGameDirection(0, false)
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier.clickable { onRight() }
+                    }
+                )
+        )
+
+        Box(
+            Modifier
+                .size(28.dp)
+                .shadow(5.dp, CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            Color(0xFF354449),
+                            Color(0xFF070C0E)
+                        )
+                    ),
+                    CircleShape
+                )
+                .border(
+                    1.dp,
+                    Color(0xFF8AFFFF),
+                    CircleShape
+                )
+        )
+    }
+}
+
+@Composable
+private fun ActionKey(
+    label: String,
+    onClick: () -> Unit,
+    onGamePress: ((Boolean) -> Unit)? = null
+) {
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.87f else 1f,
+        animationSpec = tween(85),
+        label = "actionPress"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(69.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 3f else 0f
+            }
+            .shadow(
+                if (pressed) 5.dp else 14.dp,
+                CircleShape
+            )
+            .background(
+                Brush.radialGradient(
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF263B40),
+                            Color(0xFF10191C),
+                            Color(0xFF020506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF52676B),
+                            Color(0xFF182428),
+                            Color(0xFF030809)
+                        )
+                    }
+                ),
+                CircleShape
+            )
+            .border(
+                4.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF9CFFFF),
+                        Cyan,
+                        CyanDark,
+                        Color(0xFF003B4A)
+                    )
+                ),
+                CircleShape
+            )
+            .padding(5.dp)
+            .border(
+                1.dp,
+                Color(0xFF8AFFFF),
+                CircleShape
+            )
+            .then(
+                if (onGamePress != null) {
+                    Modifier.pointerInput(onGamePress) {
+                        detectTapGestures(
+                            onPress = {
+                                onGamePress(true)
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    onGamePress(false)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) { onClick() }
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = Cyan,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun SmallKey(
+    label: String,
+    onClick: () -> Unit,
+    onGamePress: ((Boolean) -> Unit)? = null
+) {
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = tween(85),
+        label = "smallKeyPress"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(72.dp)
+            .height(29.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
+            .shadow(
+                if (pressed) 3.dp else 8.dp,
+                RoundedCornerShape(20.dp)
+            )
+            .background(
+                Brush.verticalGradient(
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF202C30),
+                            Color(0xFF080D0F),
+                            Color(0xFF030506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF506064),
+                            Color(0xFF10191C),
+                            Color(0xFF05090A)
+                        )
+                    }
+                ),
+                RoundedCornerShape(20.dp)
+            )
+            .border(
+                2.dp,
+                Cyan,
+                RoundedCornerShape(20.dp)
+            )
+            .then(
+                if (onGamePress != null) {
+                    Modifier.pointerInput(onGamePress) {
+                        detectTapGestures(
+                            onPress = {
+                                onGamePress(true)
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    onGamePress(false)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) { onClick() }
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = Cyan,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun HomeKey(onClick: () -> Unit) {
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = tween(85),
+        label = "homePress"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 3f else 0f
+            }
+            .shadow(
+                if (pressed) 4.dp else 13.dp,
+                CircleShape
+            )
+            .background(
+                Brush.radialGradient(
+                    if (pressed) {
+                        listOf(
+                            Color(0xFF17292D),
+                            Color(0xFF080F11),
+                            Color(0xFF020506)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF3A565B),
+                            Color(0xFF101A1D),
+                            Color(0xFF030708)
+                        )
+                    }
+                ),
+                CircleShape
+            )
+            .border(
+                3.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFB9FFFF),
+                        Cyan,
+                        CyanDark
+                    )
+                ),
+                CircleShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "⌂",
+            color = Cyan,
+            fontSize = 29.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+@Composable
+private fun Speaker() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        repeat(3) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                repeat(9) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .shadow(2.dp, CircleShape)
+                            .background(
+                                Color(0xFF263B19),
+                                CircleShape
+                            )
+                            .border(
+                                0.5.dp,
+                                Color(0xFF799C38),
+                                CircleShape
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightRail() {
+    val transition = rememberInfiniteTransition(label = "rail")
+
+    val position by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 4200,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "railPosition"
+    )
+
+    val brightness by transition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 2200,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "railBrightness"
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .width(125.dp)
+            .height(9.dp)
+            .shadow(
+                12.dp,
+                RoundedCornerShape(20.dp)
+            )
+            .background(
+                Color(0xFF07333B),
+                RoundedCornerShape(20.dp)
+            )
+            .border(
+                1.dp,
+                Cyan.copy(alpha = 0.8f),
+                RoundedCornerShape(20.dp)
+            )
+            .clip(RoundedCornerShape(20.dp))
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - 38.dp) * position)
+                .width(38.dp)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    alpha = brightness
+                }
+                .shadow(
+                    12.dp,
+                    RoundedCornerShape(20.dp)
+                )
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Cyan,
+                            Color(0xFFDFFFFF),
+                            Cyan,
+                            Color.Transparent
+                        )
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
+        )
+    }
+}
+
+@Composable
+private fun StatusLed() {
+    val transition = rememberInfiniteTransition(label = "status")
+
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "statusAlpha"
+    )
+
+    Box(
+        Modifier
+            .size(9.dp)
+            .graphicsLayer {
+                this.alpha = alpha
+                scaleX = 0.8f + alpha * 0.2f
+                scaleY = 0.8f + alpha * 0.2f
+            }
+            .shadow(9.dp, CircleShape)
+            .background(Cyan, CircleShape)
+    )
+}
