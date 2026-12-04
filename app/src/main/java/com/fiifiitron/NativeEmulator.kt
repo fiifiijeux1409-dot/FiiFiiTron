@@ -1,4 +1,3 @@
-
 package com.fiifiitron
 
 class NativeEmulator {
@@ -42,6 +41,47 @@ class NativeEmulator {
 
         return try {
             nativeLoadRom(nativeHandle, data)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Renvoie la taille du bloc de sauvegarde SameBoy.
+     * Ce bloc contient les données de cartouche et le RTC.
+     */
+    fun getBatterySaveSize(): Int {
+        if (!isCreated) return 0
+
+        return try {
+            nativeGetBatterySaveSize(nativeHandle).coerceAtLeast(0)
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Crée une sauvegarde complète de la cartouche.
+     * Renvoie null si aucune donnée sauvegardable n'est disponible.
+     */
+    fun saveBattery(): ByteArray? {
+        if (!isCreated) return null
+
+        return try {
+            nativeSaveBattery(nativeHandle)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Restaure les données de cartouche et le RTC.
+     */
+    fun loadBattery(data: ByteArray): Boolean {
+        if (!isCreated || data.isEmpty()) return false
+
+        return try {
+            nativeLoadBattery(nativeHandle, data)
         } catch (_: Throwable) {
             false
         }
@@ -101,6 +141,19 @@ class NativeEmulator {
     private external fun nativeLoadRom(
         handle: Long,
         rom: ByteArray
+    ): Boolean
+
+    private external fun nativeGetBatterySaveSize(
+        handle: Long
+    ): Int
+
+    private external fun nativeSaveBattery(
+        handle: Long
+    ): ByteArray?
+
+    private external fun nativeLoadBattery(
+        handle: Long,
+        data: ByteArray
     ): Boolean
 
     private external fun nativeRunFrame(
