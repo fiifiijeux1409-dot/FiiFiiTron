@@ -52,20 +52,33 @@ fun ClassicGameScreen(
         mutableStateOf<String?>(null)
     }
 
-    val emulator = remember {
+    // Chaque session possède son propre moteur.
+    var activeEmulator by remember {
+        mutableStateOf<NativeEmulator?>(null)
+    }
+
+    // Moteur inactif utilisé uniquement avant le démarrage.
+    val inactiveEmulator = remember {
         NativeEmulator()
     }
+
+    val controlsEmulator =
+        activeEmulator ?: inactiveEmulator
 
     LaunchedEffect(romData) {
         var audioTrack: AudioTrack? = null
 
+        // Important : ne jamais partager ce moteur avec une autre session.
+        val sessionEmulator = NativeEmulator()
+
         engineReady = false
         errorMessage = null
         frameImage = null
+        activeEmulator = null
 
         try {
             val created = withContext(Dispatchers.Default) {
-                emulator.create()
+                sessionEmulator.create()
             }
 
             if (!created) {
@@ -75,13 +88,15 @@ fun ClassicGameScreen(
                 return@LaunchedEffect
             }
 
+            activeEmulator = sessionEmulator
+
             if (romData.isEmpty()) {
                 errorMessage = "ROM VIDE : 0 OCTET"
                 return@LaunchedEffect
             }
 
             val loaded = withContext(Dispatchers.Default) {
-                emulator.loadRom(romData)
+                sessionEmulator.loadRom(romData)
             }
 
             if (!loaded) {
@@ -121,9 +136,9 @@ fun ClassicGameScreen(
 
             while (coroutineContext.isActive) {
                 val pixels = withContext(Dispatchers.Default) {
-                    val result = emulator.runFrame()
+                    val result = sessionEmulator.runFrame()
 
-                    val audio = emulator.readAudio(800)
+                    val audio = sessionEmulator.readAudio(800)
 
                     if (audio != null && audio.isNotEmpty()) {
                         track.write(
@@ -172,6 +187,11 @@ fun ClassicGameScreen(
         } finally {
             engineReady = false
 
+            // Ne jamais effacer le moteur d'une éventuelle nouvelle session.
+            if (activeEmulator === sessionEmulator) {
+                activeEmulator = null
+            }
+
             try {
                 audioTrack?.pause()
                 audioTrack?.flush()
@@ -179,7 +199,10 @@ fun ClassicGameScreen(
             } catch (_: Exception) {
             }
 
-            emulator.close()
+            // Ferme uniquement le moteur créé par cette session.
+            withContext(Dispatchers.Default) {
+                sessionEmulator.close()
+            }
         }
     }
 
@@ -276,19 +299,19 @@ fun ClassicGameScreen(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                GameDirectionKey("▲", 2, emulator)
+                GameDirectionKey("▲", 2, controlsEmulator)
                 Row {
-                    GameDirectionKey("◀", 1, emulator)
-                    GameDirectionKey("▼", 3, emulator)
-                    GameDirectionKey("▶", 0, emulator)
+                    GameDirectionKey("◀", 1, controlsEmulator)
+                    GameDirectionKey("▼", 3, controlsEmulator)
+                    GameDirectionKey("▶", 0, controlsEmulator)
                 }
             }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GameActionKey("B", 5, emulator)
-                GameActionKey("A", 4, emulator)
+                GameActionKey("B", 5, controlsEmulator)
+                GameActionKey("A", 4, controlsEmulator)
             }
         }
 
@@ -298,8 +321,8 @@ fun ClassicGameScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GameSmallKey("SELECT", 6, emulator)
-            GameSmallKey("START", 7, emulator)
+            GameSmallKey("SELECT", 6, controlsEmulator)
+            GameSmallKey("START", 7, controlsEmulator)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -327,7 +350,7 @@ private fun GameDirectionKey(
                 GameCyan,
                 RoundedCornerShape(8.dp)
             )
-            .pointerInput(button) {
+            .pointerInput(button, emulator) {
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
@@ -368,7 +391,7 @@ private fun GameActionKey(
                 GameCyan,
                 CircleShape
             )
-            .pointerInput(button) {
+            .pointerInput(button, emulator) {
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
@@ -410,7 +433,7 @@ private fun GameSmallKey(
                 GameCyan,
                 RoundedCornerShape(18.dp)
             )
-            .pointerInput(button) {
+            .pointerInput(button, emulator) {
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
@@ -463,3 +486,4 @@ private fun GameExitKey(onExit: () -> Unit) {
         )
     }
 }
+ 
