@@ -187,16 +187,6 @@ fun ClassicGameScreen(
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = gameName.uppercase(),
-            color = GameGreen,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1
-        )
-
-        Spacer(Modifier.height(8.dp))
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
