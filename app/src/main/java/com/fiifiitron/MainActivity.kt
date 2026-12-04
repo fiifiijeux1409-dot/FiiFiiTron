@@ -627,6 +627,10 @@ private fun ScreenHousing(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.sp
                 )
+            } else if (activeMode == "GAME LINK") {
+                GameLinkSetupScreen(
+                    onBack = onBack
+                )
             } else {
                 CartridgeLibrary(
                     games = games,
