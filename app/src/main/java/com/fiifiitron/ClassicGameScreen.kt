@@ -23,8 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withFrameNanos
+import kotlin.coroutines.coroutineContext
 
 private val GameCyan = Color(0xFF00EFFF)
 private val GameGreen = Color(0xFFB8F34B)
@@ -55,8 +59,11 @@ fun ClassicGameScreen(
     LaunchedEffect(romData) {
         var audioTrack: AudioTrack? = null
 
+        engineReady = false
+        errorMessage = null
+        frameImage = null
+
         try {
-            // Étape 1 : création du moteur
             val created = withContext(Dispatchers.Default) {
                 emulator.create()
             }
@@ -64,11 +71,10 @@ fun ClassicGameScreen(
             if (!created) {
                 errorMessage =
                     NativeEmulator.getLibraryError()
-                        ?: "ÉCHEC CRÉATION MOTEUR NATIF (nativeCreate = 0)"
+                        ?: "ÉCHEC CRÉATION DU MOTEUR NATIF"
                 return@LaunchedEffect
             }
 
-            // Étape 2 : chargement de la ROM
             if (romData.isEmpty()) {
                 errorMessage = "ROM VIDE : 0 OCTET"
                 return@LaunchedEffect
@@ -84,7 +90,6 @@ fun ClassicGameScreen(
                 return@LaunchedEffect
             }
 
-            // Étape 3 : initialisation audio
             val minBuffer = AudioTrack.getMinBufferSize(
                 48000,
                 AudioFormat.CHANNEL_OUT_STEREO,
@@ -111,12 +116,13 @@ fun ClassicGameScreen(
 
             audioTrack = track
             track.play()
+
             engineReady = true
 
-            // Étape 4 : boucle de jeu
-            while (true) {
+            while (coroutineContext.isActive) {
                 val pixels = withContext(Dispatchers.Default) {
                     val result = emulator.runFrame()
+
                     val audio = emulator.readAudio(800)
 
                     if (audio != null && audio.isNotEmpty()) {
@@ -131,8 +137,19 @@ fun ClassicGameScreen(
                     result
                 }
 
-                if (pixels != null && pixels.size == 160 * 144) {
-                    frameImage = Bitmap.createBitmap(
+                if (pixels == null) {
+                    errorMessage = "SAMEBOY NE RENVOIE AUCUNE IMAGE"
+                    break
+                }
+
+                if (pixels.size != 160 * 144) {
+                    errorMessage =
+                        "TAILLE IMAGE INVALIDE : ${pixels.size} PIXELS"
+                    break
+                }
+
+                val bitmap = withContext(Dispatchers.Default) {
+                    Bitmap.createBitmap(
                         pixels,
                         160,
                         144,
@@ -140,12 +157,18 @@ fun ClassicGameScreen(
                     ).asImageBitmap()
                 }
 
+                frameImage = bitmap
+
                 withFrameNanos { }
             }
+
+        } catch (exception: CancellationException) {
+            throw exception
 
         } catch (exception: Throwable) {
             errorMessage =
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
+
         } finally {
             engineReady = false
 
@@ -308,8 +331,11 @@ private fun GameDirectionKey(
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
-                        tryAwaitRelease()
-                        emulator.setButton(button, false)
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            emulator.setButton(button, false)
+                        }
                     }
                 )
             },
@@ -346,8 +372,11 @@ private fun GameActionKey(
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
-                        tryAwaitRelease()
-                        emulator.setButton(button, false)
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            emulator.setButton(button, false)
+                        }
                     }
                 )
             },
@@ -385,8 +414,11 @@ private fun GameSmallKey(
                 detectTapGestures(
                     onPress = {
                         emulator.setButton(button, true)
-                        tryAwaitRelease()
-                        emulator.setButton(button, false)
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            emulator.setButton(button, false)
+                        }
                     }
                 )
             },
