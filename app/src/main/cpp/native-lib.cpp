@@ -5,6 +5,7 @@
 #include <array>
 #include <mutex>
 #include <algorithm>
+#include <atomic>
 
 #include <sameboy/gb.h>
 
@@ -14,6 +15,13 @@ constexpr int SCREEN_WIDTH = 160;
 constexpr int SCREEN_HEIGHT = 144;
 constexpr int AUDIO_SAMPLE_RATE = 48000;
 constexpr int AUDIO_BUFFER_FRAMES = 16384;
+
+// Codes diagnostic image :
+// 0 = aucune erreur
+// 1 = handle invalide
+// 2 = moteur SameBoy absent
+// 3 = allocation du tableau Android impossible
+// 4 = erreur pendant le transfert des pixels
 
 struct Emulator {
     GB_gameboy_t* gb = nullptr;
@@ -28,6 +36,8 @@ struct Emulator {
 
     std::mutex coreMutex;
     std::mutex audioMutex;
+
+    std::atomic<int> lastFrameError{0};
 };
 
 uint32_t encodePixel(
@@ -217,12 +227,15 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
         return nullptr;
     }
 
+    emulator->lastFrameError.store(0);
+
     std::array<jint, SCREEN_WIDTH * SCREEN_HEIGHT> frame{};
 
     {
         std::lock_guard<std::mutex> lock(emulator->coreMutex);
 
         if (emulator->gb == nullptr) {
+            emulator->lastFrameError.store(2);
             return nullptr;
         }
 
@@ -240,6 +253,7 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
     );
 
     if (result == nullptr) {
+        emulator->lastFrameError.store(3);
         return nullptr;
     }
 
@@ -250,7 +264,27 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
         frame.data()
     );
 
+    if (env->ExceptionCheck()) {
+        emulator->lastFrameError.store(4);
+        return nullptr;
+    }
+
     return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetLastFrameError(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return 1;
+    }
+
+    return emulator->lastFrameError.load();
 }
 
 JNIEXPORT void JNICALL
