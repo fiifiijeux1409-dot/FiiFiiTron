@@ -69,12 +69,10 @@ void observeSerialBit(
         return;
     }
 
-    // SameBoy remet serial_count à zéro au début
-    // de chaque nouveau transfert.
-    if (gb->serial_count == 0) {
-        emulator->serialBitCount = 0;
+    // Le premier appel du callback commence un transfert.
+    // On compte ensuite les huit bits successifs.
+    if (emulator->serialBitCount == 0) {
         emulator->serialCurrentByte = 0;
-
         emulator->serialTransferCount.fetch_add(1);
     }
 
@@ -87,7 +85,7 @@ void observeSerialBit(
     emulator->serialBitCount++;
 
     // Un octet complet contient huit bits.
-    if (emulator->serialBitCount == 8) {
+    if (emulator->serialBitCount >= 8) {
         emulator->serialLastByte.store(
             static_cast<int>(emulator->serialCurrentByte)
         );
