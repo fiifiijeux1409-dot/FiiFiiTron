@@ -1,3 +1,4 @@
+
 cmake_minimum_required(VERSION 3.22.1)
 
 project(FiiFiiTronNative LANGUAGES C CXX)
@@ -9,7 +10,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(SAMEBOY_LIBRARY
-    "${CMAKE_CURRENT_LIST_DIR}/../jniLibs/${ANDROID_ABI}/libsameboy.so"
+    "${CMAKE_CURRENT_LIST_DIR}/libs/${ANDROID_ABI}/libsameboy.a"
 )
 
 set(SAMEBOY_INCLUDE
@@ -18,7 +19,7 @@ set(SAMEBOY_INCLUDE
 
 if(NOT EXISTS "${SAMEBOY_LIBRARY}")
     message(FATAL_ERROR
-        "Bibliothèque SameBoy introuvable : ${SAMEBOY_LIBRARY}"
+        "Bibliothèque SameBoy statique introuvable : ${SAMEBOY_LIBRARY}"
     )
 endif()
 
@@ -28,11 +29,10 @@ if(NOT EXISTS "${SAMEBOY_INCLUDE}/sameboy/gb.h")
     )
 endif()
 
-add_library(sameboy SHARED IMPORTED)
+add_library(sameboy STATIC IMPORTED)
 
 set_target_properties(sameboy PROPERTIES
     IMPORTED_LOCATION "${SAMEBOY_LIBRARY}"
-    IMPORTED_SONAME "libsameboy.so"
 )
 
 add_library(fiifiitron SHARED
