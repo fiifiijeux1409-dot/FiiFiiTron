@@ -37,7 +37,7 @@ jobs:
       - name: Installer les outils natifs
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang make git patchelf
+          sudo apt-get install -y clang make git
 
       - name: Télécharger cppp
         run: |
@@ -49,41 +49,38 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.0.3 https://github.com/LIJI32/SameBoy.git /tmp/SameBoy
 
-      - name: Compiler SameBoy pour Android ARM64
+      - name: Compiler SameBoy ARM64
         run: |
           NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
           CC="$TOOLCHAIN/aarch64-linux-android26-clang"
-          STRIP="$TOOLCHAIN/llvm-strip"
+          AR="$TOOLCHAIN/llvm-ar"
+          RANLIB="$TOOLCHAIN/llvm-ranlib"
 
           make -C /tmp/SameBoy \
             lib \
             CONF=release \
             CC="$CC" \
-            STRIP="$STRIP" \
+            AR="$AR" \
+            RANLIB="$RANLIB" \
             -j2
 
-          test -f /tmp/SameBoy/build/lib/libsameboy.so
+          test -f /tmp/SameBoy/build/lib/libsameboy.a
           test -f /tmp/SameBoy/build/include/sameboy/gb.h
 
-      - name: Corriger le nom de la bibliothèque SameBoy
+      - name: Installer SameBoy statique
         run: |
-          patchelf --set-soname libsameboy.so \
-            /tmp/SameBoy/build/lib/libsameboy.so
-
-          readelf -d /tmp/SameBoy/build/lib/libsameboy.so | grep SONAME
-
-      - name: Installer les fichiers SameBoy dans le projet
-        run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/cpp/lib
           mkdir -p app/src/main/cpp/include/sameboy
 
-          cp /tmp/SameBoy/build/lib/libsameboy.so \
-            app/src/main/jniLibs/arm64-v8a/
+          cp /tmp/SameBoy/build/lib/libsameboy.a \
+            app/src/main/cpp/lib/libsameboy.a
 
           cp /tmp/SameBoy/build/include/sameboy/*.h \
             app/src/main/cpp/include/sameboy/
+
+          file app/src/main/cpp/lib/libsameboy.a
 
       - name: Installer Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -92,6 +89,10 @@ jobs:
 
       - name: Compiler l'application
         run: gradle assembleDebug
+
+      - name: Vérifier la bibliothèque finale
+        run: |
+          readelf -d app/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/arm64-v8a/libfiifiitron.so
 
       - name: Publier l'APK
         uses: actions/upload-artifact@v4
