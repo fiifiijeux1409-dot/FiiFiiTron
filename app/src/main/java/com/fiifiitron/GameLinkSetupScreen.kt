@@ -1,10 +1,17 @@
 package com.fiifiitron
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -14,11 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 private val LinkGreen = Color(0xFFB8F34B)
 private val LinkCyan = Color(0xFF00EFFF)
@@ -29,15 +39,17 @@ fun GameLinkSetupScreen(
     onBack: () -> Unit,
     onConnected: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
     var hostAddress by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("CHOISIS TON RÔLE") }
     var isConnected by remember { mutableStateOf(false) }
     var isWaiting by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
     var receivedMessage by remember { mutableStateOf("") }
-
-    val localAddress = remember {
-        WifiLinkConnection.getLocalWifiAddress() ?: "IP INDISPONIBLE"
+    var localAddress by remember {
+        mutableStateOf(getLocalWifiAddress(context) ?: "IP INDISPONIBLE")
     }
 
     val connection = remember {
@@ -47,15 +59,19 @@ fun GameLinkSetupScreen(
                     status: WifiLinkConnection.Status,
                     message: String
                 ) {
-                    statusText = message
-                    isConnected = status == WifiLinkConnection.Status.CONNECTED
-                    isWaiting = status == WifiLinkConnection.Status.WAITING_FOR_PLAYER
-                    isConnecting = status == WifiLinkConnection.Status.CONNECTING
-                    if (isConnected) onConnected()
+                    mainHandler.post {
+                        statusText = message
+                        isConnected = status == WifiLinkConnection.Status.CONNECTED
+                        isWaiting = status == WifiLinkConnection.Status.WAITING_FOR_PLAYER
+                        isConnecting = status == WifiLinkConnection.Status.CONNECTING
+                        if (isConnected) onConnected()
+                    }
                 }
 
                 override fun onMessageReceived(message: String) {
-                    receivedMessage = message
+                    mainHandler.post {
+                        receivedMessage = message
+                    }
                 }
             }
         )
@@ -69,9 +85,10 @@ fun GameLinkSetupScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LinkBlack)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Top
     ) {
         Text(
             "GAME LINK",
@@ -119,7 +136,10 @@ fun GameLinkSetupScreen(
         LinkActionButton(
             text = if (isWaiting) "EN ATTENTE DU JOUEUR..." else "CRÉER UNE PARTIE",
             enabled = !isConnected && !isWaiting && !isConnecting,
-            onClick = { connection.startHost() }
+            onClick = {
+                localAddress = getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
+                connection.startHost()
+            }
         )
 
         Spacer(Modifier.height(13.dp))
@@ -130,6 +150,8 @@ fun GameLinkSetupScreen(
             fontSize = 12.sp,
             fontWeight = FontWeight.Black
         )
+
+        Spacer(Modifier.height(5.dp))
 
         OutlinedTextField(
             value = hostAddress,
@@ -197,7 +219,72 @@ fun GameLinkSetupScreen(
             onClick = onBack,
             secondary = true
         )
+
+        Spacer(Modifier.height(8.dp))
     }
+}
+
+/**
+ * Récupère l'adresse IPv4 du Wi-Fi actif.
+ * Le repli par interfaces réseau évite de dépendre d'un nom d'interface précis.
+ */
+private fun getLocalWifiAddress(context: Context): String? {
+    try {
+        val connectivityManager =
+            context.getSystemService(ConnectivityManager::class.java)
+
+        val activeNetwork = connectivityManager?.activeNetwork
+        if (activeNetwork != null) {
+            val capabilities =
+                connectivityManager.getNetworkCapabilities(activeNetwork)
+            val isWifi = capabilities?.hasTransport(
+                NetworkCapabilities.TRANSPORT_WIFI
+            ) == true
+
+            if (isWifi) {
+                val linkProperties =
+                    connectivityManager.getLinkProperties(activeNetwork)
+
+                linkProperties?.linkAddresses?.forEach { linkAddress ->
+                    val address = linkAddress.address
+                    if (address is Inet4Address &&
+                        !address.isLoopbackAddress &&
+                        address.isSiteLocalAddress
+                    ) {
+                        return address.hostAddress
+                    }
+                }
+            }
+        }
+    } catch (_: Exception) {
+    }
+
+    try {
+        val interfaces = NetworkInterface.getNetworkInterfaces()
+        while (interfaces.hasMoreElements()) {
+            val networkInterface = interfaces.nextElement()
+            if (!networkInterface.isUp ||
+                networkInterface.isLoopback ||
+                networkInterface.name.startsWith("rmnet", ignoreCase = true)
+            ) {
+                continue
+            }
+
+            val addresses = networkInterface.inetAddresses
+            while (addresses.hasMoreElements()) {
+                val address = addresses.nextElement()
+                if (address is Inet4Address &&
+                    !address.isLoopbackAddress &&
+                    address.isSiteLocalAddress
+                ) {
+                    return address.hostAddress
+                }
+            }
+        }
+    } catch (_: Exception) {
+    }
+
+    return null
 }
 
 @Composable
