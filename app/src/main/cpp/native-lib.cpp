@@ -1,8 +1,8 @@
-
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
 #include <array>
+#include <vector>
 #include <mutex>
 #include <algorithm>
 #include <atomic>
@@ -302,6 +302,157 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
     return success ? JNI_TRUE : JNI_FALSE;
 }
 
+/*
+ * Retourne la taille du bloc de sauvegarde SameBoy.
+ * Les appels sont protégés par coreMutex pour ne pas
+ * entrer en conflit avec l'exécution des images du jeu.
+ */
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetBatterySaveSize(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return 0;
+    }
+
+    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+    if (emulator->gb == nullptr || !emulator->romLoaded) {
+        return 0;
+    }
+
+    const int size = GB_save_battery_size(emulator->gb);
+
+    if (size <= 0) {
+        return 0;
+    }
+
+    return static_cast<jint>(size);
+}
+
+/*
+ * Exporte les données de cartouche dans un tableau Java.
+ * SameBoy inclut les informations RTC dans son bloc batterie.
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
+    JNIEnv* env,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return nullptr;
+    }
+
+    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+    if (emulator->gb == nullptr || !emulator->romLoaded) {
+        return nullptr;
+    }
+
+    const int saveSize = GB_save_battery_size(emulator->gb);
+
+    if (saveSize <= 0) {
+        return nullptr;
+    }
+
+    std::vector<uint8_t> buffer(
+        static_cast<size_t>(saveSize)
+    );
+
+    const int result = GB_save_battery_to_buffer(
+        emulator->gb,
+        buffer.data(),
+        buffer.size()
+    );
+
+    // SameBoy renvoie 0 lorsque l'export réussit.
+    if (result != 0) {
+        return nullptr;
+    }
+
+    jbyteArray javaBuffer = env->NewByteArray(
+        static_cast<jsize>(buffer.size())
+    );
+
+    if (javaBuffer == nullptr) {
+        return nullptr;
+    }
+
+    env->SetByteArrayRegion(
+        javaBuffer,
+        0,
+        static_cast<jsize>(buffer.size()),
+        reinterpret_cast<const jbyte*>(buffer.data())
+    );
+
+    if (env->ExceptionCheck()) {
+        return nullptr;
+    }
+
+    return javaBuffer;
+}
+
+/*
+ * Restaure les données de cartouche et le RTC depuis
+ * un bloc précédemment produit par SameBoy.
+ */
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeLoadBattery(
+    JNIEnv* env,
+    jobject,
+    jlong handle,
+    jbyteArray data
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr || data == nullptr) {
+        return JNI_FALSE;
+    }
+
+    const jsize length = env->GetArrayLength(data);
+
+    if (length <= 0) {
+        return JNI_FALSE;
+    }
+
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+
+    if (bytes == nullptr) {
+        return JNI_FALSE;
+    }
+
+    bool success = false;
+
+    {
+        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+
+        if (emulator->gb != nullptr && emulator->romLoaded) {
+            GB_load_battery_from_buffer(
+                emulator->gb,
+                reinterpret_cast<const uint8_t*>(bytes),
+                static_cast<size_t>(length)
+            );
+
+            success = true;
+        }
+    }
+
+    env->ReleaseByteArrayElements(
+        data,
+        bytes,
+        JNI_ABORT
+    );
+
+    return success ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
     JNIEnv* env,
@@ -498,4 +649,3 @@ Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
 }
 
 } // extern "C"
- 
