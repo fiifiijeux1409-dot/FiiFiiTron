@@ -1,3 +1,4 @@
+
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +32,15 @@ struct Emulator {
     std::mutex audioMutex;
 
     std::atomic<int> lastFrameError{0};
+
+    // Diagnostics passifs du bus série.
+    std::atomic<int> serialTransferCount{0};
+    std::atomic<int> serialByteCount{0};
+    std::atomic<int> serialLastByte{0};
+
+    int serialBitCount = 0;
+    uint8_t serialCurrentByte = 0;
+
     bool romLoaded = false;
 };
 
@@ -46,6 +56,49 @@ uint32_t encodePixel(
            static_cast<uint32_t>(b);
 }
 
+// Observation passive des bits série.
+// Aucun bit reçu ou envoyé n'est modifié ici.
+void observeSerialBit(
+    GB_gameboy_t* gb,
+    bool bitToSend
+) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (emulator == nullptr) {
+        return;
+    }
+
+    // SameBoy remet serial_count à zéro au début
+    // de chaque nouveau transfert.
+    if (gb->serial_count == 0) {
+        emulator->serialBitCount = 0;
+        emulator->serialCurrentByte = 0;
+
+        emulator->serialTransferCount.fetch_add(1);
+    }
+
+    emulator->serialCurrentByte =
+        static_cast<uint8_t>(
+            (emulator->serialCurrentByte << 1) |
+            (bitToSend ? 1 : 0)
+        );
+
+    emulator->serialBitCount++;
+
+    // Un octet complet contient huit bits.
+    if (emulator->serialBitCount == 8) {
+        emulator->serialLastByte.store(
+            static_cast<int>(emulator->serialCurrentByte)
+        );
+
+        emulator->serialByteCount.fetch_add(1);
+
+        emulator->serialBitCount = 0;
+        emulator->serialCurrentByte = 0;
+    }
+}
+
 void receiveAudio(
     GB_gameboy_t* gb,
     GB_sample_t* sample
@@ -57,7 +110,9 @@ void receiveAudio(
         return;
     }
 
-    std::lock_guard<std::mutex> lock(emulator->audioMutex);
+    std::lock_guard<std::mutex> lock(
+        emulator->audioMutex
+    );
 
     if (emulator->audioFrameCount >= AUDIO_BUFFER_FRAMES) {
         emulator->audioReadPosition =
@@ -67,7 +122,8 @@ void receiveAudio(
         emulator->audioFrameCount--;
     }
 
-    const size_t position = emulator->audioWritePosition * 2;
+    const size_t position =
+        emulator->audioWritePosition * 2;
 
     emulator->audioBuffer[position] = sample->left;
     emulator->audioBuffer[position + 1] = sample->right;
@@ -90,7 +146,6 @@ Emulator* getEmulator(jlong handle) {
  *
  * En l'absence de BIOS externe, on place directement
  * le processeur dans son état de sortie du démarrage.
- * Le jeu commence à l'adresse habituelle 0x0100.
  */
 bool initializeAfterBoot(GB_gameboy_t* gb) {
     if (gb == nullptr) {
@@ -99,13 +154,13 @@ bool initializeAfterBoot(GB_gameboy_t* gb) {
 
     GB_reset(gb);
 
-    GB_registers_t* registers = GB_get_registers(gb);
+    GB_registers_t* registers =
+        GB_get_registers(gb);
 
     if (registers == nullptr) {
         return false;
     }
 
-    // Registres CPU au démarrage d'une Game Boy Color.
     registers->af = 0x1180;
     registers->bc = 0x0000;
     registers->de = 0xFF56;
@@ -159,7 +214,16 @@ Java_com_fiifiitron_NativeEmulator_nativeCreate(
         return 0;
     }
 
-    GB_set_user_data(emulator->gb, emulator);
+    GB_set_user_data(
+        emulator->gb,
+        emulator
+    );
+
+    // Activation de l'observation passive du bus série.
+    GB_set_serial_transfer_bit_start_callback(
+        emulator->gb,
+        observeSerialBit
+    );
 
     GB_set_rgb_encode_callback(
         emulator->gb,
@@ -205,7 +269,9 @@ Java_com_fiifiitron_NativeEmulator_nativeDestroy(
     }
 
     {
-        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+        std::lock_guard<std::mutex> lock(
+            emulator->coreMutex
+        );
 
         if (emulator->gb != nullptr) {
             GB_free(emulator->gb);
@@ -230,14 +296,15 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
         return JNI_FALSE;
     }
 
-    const jsize length = env->GetArrayLength(rom);
+    const jsize length =
+        env->GetArrayLength(rom);
 
-    // Une ROM Game Boy doit au minimum contenir son en-tête.
     if (length < 0x150) {
         return JNI_FALSE;
     }
 
-    jbyte* bytes = env->GetByteArrayElements(rom, nullptr);
+    jbyte* bytes =
+        env->GetByteArrayElements(rom, nullptr);
 
     if (bytes == nullptr) {
         return JNI_FALSE;
@@ -246,12 +313,19 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
     bool success = false;
 
     {
-        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+        std::lock_guard<std::mutex> lock(
+            emulator->coreMutex
+        );
 
         if (emulator->gb != nullptr) {
-
             emulator->romLoaded = false;
             emulator->lastFrameError.store(0);
+
+            emulator->serialTransferCount.store(0);
+            emulator->serialByteCount.store(0);
+            emulator->serialLastByte.store(0);
+            emulator->serialBitCount = 0;
+            emulator->serialCurrentByte = 0;
 
             {
                 std::lock_guard<std::mutex> audioLock(
@@ -263,14 +337,12 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
                 emulator->audioFrameCount = 0;
             }
 
-            // Chargement de la cartouche.
             GB_load_rom_from_buffer(
                 emulator->gb,
                 reinterpret_cast<const uint8_t*>(bytes),
                 static_cast<size_t>(length)
             );
 
-            // Vérification que SameBoy possède bien une ROM.
             size_t loadedSize = 0;
 
             void* loadedRom = GB_get_direct_access(
@@ -280,10 +352,11 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
                 nullptr
             );
 
-            if (loadedRom != nullptr && loadedSize >= 0x150) {
+            if (loadedRom != nullptr &&
+                loadedSize >= 0x150) {
 
-                // Démarrage logiciel sans BIOS externe.
-                success = initializeAfterBoot(emulator->gb);
+                success =
+                    initializeAfterBoot(emulator->gb);
 
                 if (success) {
                     emulator->romLoaded = true;
@@ -302,11 +375,6 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
     return success ? JNI_TRUE : JNI_FALSE;
 }
 
-/*
- * Retourne la taille du bloc de sauvegarde SameBoy.
- * Les appels sont protégés par coreMutex pour ne pas
- * entrer en conflit avec l'exécution des images du jeu.
- */
 JNIEXPORT jint JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeGetBatterySaveSize(
     JNIEnv*,
@@ -319,13 +387,17 @@ Java_com_fiifiitron_NativeEmulator_nativeGetBatterySaveSize(
         return 0;
     }
 
-    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+    std::lock_guard<std::mutex> lock(
+        emulator->coreMutex
+    );
 
-    if (emulator->gb == nullptr || !emulator->romLoaded) {
+    if (emulator->gb == nullptr ||
+        !emulator->romLoaded) {
         return 0;
     }
 
-    const int size = GB_save_battery_size(emulator->gb);
+    const int size =
+        GB_save_battery_size(emulator->gb);
 
     if (size <= 0) {
         return 0;
@@ -334,10 +406,6 @@ Java_com_fiifiitron_NativeEmulator_nativeGetBatterySaveSize(
     return static_cast<jint>(size);
 }
 
-/*
- * Exporte les données de cartouche dans un tableau Java.
- * SameBoy inclut les informations RTC dans son bloc batterie.
- */
 JNIEXPORT jbyteArray JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
     JNIEnv* env,
@@ -350,13 +418,17 @@ Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
         return nullptr;
     }
 
-    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+    std::lock_guard<std::mutex> lock(
+        emulator->coreMutex
+    );
 
-    if (emulator->gb == nullptr || !emulator->romLoaded) {
+    if (emulator->gb == nullptr ||
+        !emulator->romLoaded) {
         return nullptr;
     }
 
-    const int saveSize = GB_save_battery_size(emulator->gb);
+    const int saveSize =
+        GB_save_battery_size(emulator->gb);
 
     if (saveSize <= 0) {
         return nullptr;
@@ -366,20 +438,21 @@ Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
         static_cast<size_t>(saveSize)
     );
 
-    const int result = GB_save_battery_to_buffer(
-        emulator->gb,
-        buffer.data(),
-        buffer.size()
-    );
+    const int result =
+        GB_save_battery_to_buffer(
+            emulator->gb,
+            buffer.data(),
+            buffer.size()
+        );
 
-    // SameBoy renvoie 0 lorsque l'export réussit.
     if (result != 0) {
         return nullptr;
     }
 
-    jbyteArray javaBuffer = env->NewByteArray(
-        static_cast<jsize>(buffer.size())
-    );
+    jbyteArray javaBuffer =
+        env->NewByteArray(
+            static_cast<jsize>(buffer.size())
+        );
 
     if (javaBuffer == nullptr) {
         return nullptr;
@@ -389,7 +462,9 @@ Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
         javaBuffer,
         0,
         static_cast<jsize>(buffer.size()),
-        reinterpret_cast<const jbyte*>(buffer.data())
+        reinterpret_cast<const jbyte*>(
+            buffer.data()
+        )
     );
 
     if (env->ExceptionCheck()) {
@@ -399,10 +474,6 @@ Java_com_fiifiitron_NativeEmulator_nativeSaveBattery(
     return javaBuffer;
 }
 
-/*
- * Restaure les données de cartouche et le RTC depuis
- * un bloc précédemment produit par SameBoy.
- */
 JNIEXPORT jboolean JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeLoadBattery(
     JNIEnv* env,
@@ -416,13 +487,15 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadBattery(
         return JNI_FALSE;
     }
 
-    const jsize length = env->GetArrayLength(data);
+    const jsize length =
+        env->GetArrayLength(data);
 
     if (length <= 0) {
         return JNI_FALSE;
     }
 
-    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    jbyte* bytes =
+        env->GetByteArrayElements(data, nullptr);
 
     if (bytes == nullptr) {
         return JNI_FALSE;
@@ -431,9 +504,13 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadBattery(
     bool success = false;
 
     {
-        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+        std::lock_guard<std::mutex> lock(
+            emulator->coreMutex
+        );
 
-        if (emulator->gb != nullptr && emulator->romLoaded) {
+        if (emulator->gb != nullptr &&
+            emulator->romLoaded) {
+
             GB_load_battery_from_buffer(
                 emulator->gb,
                 reinterpret_cast<const uint8_t*>(bytes),
@@ -470,7 +547,9 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
     std::array<jint, SCREEN_WIDTH * SCREEN_HEIGHT> frame{};
 
     {
-        std::lock_guard<std::mutex> lock(emulator->coreMutex);
+        std::lock_guard<std::mutex> lock(
+            emulator->coreMutex
+        );
 
         if (emulator->gb == nullptr) {
             emulator->lastFrameError.store(2);
@@ -482,7 +561,6 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
             return nullptr;
         }
 
-        // Exécution d'une image complète du jeu.
         GB_run_frame(emulator->gb);
 
         for (size_t i = 0; i < frame.size(); i++) {
@@ -492,9 +570,10 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
         }
     }
 
-    jintArray result = env->NewIntArray(
-        static_cast<jsize>(frame.size())
-    );
+    jintArray result =
+        env->NewIntArray(
+            static_cast<jsize>(frame.size())
+        );
 
     if (result == nullptr) {
         emulator->lastFrameError.store(3);
@@ -560,9 +639,13 @@ Java_com_fiifiitron_NativeEmulator_nativeSetButton(
         return;
     }
 
-    std::lock_guard<std::mutex> lock(emulator->coreMutex);
+    std::lock_guard<std::mutex> lock(
+        emulator->coreMutex
+    );
 
-    if (emulator->gb != nullptr && emulator->romLoaded) {
+    if (emulator->gb != nullptr &&
+        emulator->romLoaded) {
+
         GB_set_key_state(
             emulator->gb,
             buttons[button],
@@ -584,14 +667,20 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         return nullptr;
     }
 
-    const jsize sampleCount = static_cast<jsize>(
-        std::min(requestedFrames, AUDIO_BUFFER_FRAMES) * 2
-    );
+    const jsize sampleCount =
+        static_cast<jsize>(
+            std::min(
+                requestedFrames,
+                AUDIO_BUFFER_FRAMES
+            ) * 2
+        );
 
     std::array<jshort, AUDIO_BUFFER_FRAMES * 2> output{};
 
     {
-        std::lock_guard<std::mutex> lock(emulator->audioMutex);
+        std::lock_guard<std::mutex> lock(
+            emulator->audioMutex
+        );
 
         const int framesToRead = std::min(
             static_cast<int>(sampleCount / 2),
@@ -616,7 +705,8 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         }
     }
 
-    jshortArray result = env->NewShortArray(sampleCount);
+    jshortArray result =
+        env->NewShortArray(sampleCount);
 
     if (result == nullptr) {
         return nullptr;
@@ -646,6 +736,47 @@ Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
     jobject
 ) {
     return SCREEN_HEIGHT;
+}
+
+// Diagnostics série accessibles depuis Kotlin.
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetSerialTransferCount(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    return emulator == nullptr
+        ? 0
+        : emulator->serialTransferCount.load();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetSerialByteCount(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    return emulator == nullptr
+        ? 0
+        : emulator->serialByteCount.load();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeGetLastSerialByte(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    return emulator == nullptr
+        ? -1
+        : emulator->serialLastByte.load();
 }
 
 } // extern "C"
