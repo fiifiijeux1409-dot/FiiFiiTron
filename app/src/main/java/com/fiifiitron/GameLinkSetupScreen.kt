@@ -1,16 +1,13 @@
 
 package com.fiifiitron
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -20,14 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 private val LinkGreen = Color(0xFFB8F34B)
 private val LinkCyan = Color(0xFF00EFFF)
@@ -38,24 +32,16 @@ fun GameLinkSetupScreen(
     onBack: () -> Unit,
     onConnected: () -> Unit = {}
 ) {
-    val context = LocalContext.current
+    val status = GameLinkSession.webStatus
+    val statusText = GameLinkSession.webStatusMessage
+    val roomCode = GameLinkSession.webRoomCode
+    val playerNumber = GameLinkSession.webPlayerNumber
 
-    val connection = GameLinkSession.connection
+    val isConnected = GameLinkSession.isWebConnected
+    val isWaiting = GameLinkSession.isWebWaiting
+    val isConnecting = GameLinkSession.isWebConnecting
 
-    val isConnected = GameLinkSession.isConnected
-    val isWaiting = GameLinkSession.isWaiting
-    val isConnecting = GameLinkSession.isConnecting
-
-    val statusText = GameLinkSession.statusMessage
-    val receivedMessage = GameLinkSession.receivedMessage
-
-    var hostAddress by remember { mutableStateOf("") }
-
-    var localAddress by remember {
-        mutableStateOf(
-            getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
-        )
-    }
+    var enteredCode by remember { mutableStateOf("") }
 
     LaunchedEffect(isConnected) {
         if (isConnected) {
@@ -68,14 +54,13 @@ fun GameLinkSetupScreen(
             .fillMaxSize()
             .background(LinkBlack)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             "GAME LINK",
             color = LinkCyan,
-            fontSize = 23.sp,
+            fontSize = 25.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 3.sp
         )
@@ -83,78 +68,105 @@ fun GameLinkSetupScreen(
         Spacer(Modifier.height(5.dp))
 
         Text(
-            "RÉSEAU WI-FI LOCAL",
+            "CONNEXION MULTIJOUEUR WEB",
             color = LinkGreen,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp
+            letterSpacing = 1.3.sp
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(25.dp))
 
         Text(
-            "TÉLÉPHONE HÔTE",
+            "CRÉER UNE PARTIE",
             color = LinkGreen,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Black
         )
 
-        Text(
-            "Adresse IP : $localAddress",
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-
-        Text(
-            "Port : ${WifiLinkConnection.DEFAULT_PORT}",
-            color = LinkCyan,
-            fontSize = 10.sp
-        )
-
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(9.dp))
 
         LinkActionButton(
-            text = if (isWaiting) {
-                "EN ATTENTE DU JOUEUR..."
-            } else {
-                "CRÉER UNE PARTIE"
+            text = when {
+                isWaiting -> "SALLE EN ATTENTE..."
+                isConnecting -> "CONNEXION..."
+                else -> "CRÉER UNE SALLE"
             },
             enabled = !isConnected && !isWaiting && !isConnecting,
             onClick = {
-                localAddress =
-                    getLocalWifiAddress(context) ?: "IP INDISPONIBLE"
-
-                connection.startHost()
+                GameLinkSession.createWebRoom()
             }
         )
 
-        Spacer(Modifier.height(13.dp))
+        if (roomCode.isNotEmpty()) {
+            Spacer(Modifier.height(15.dp))
+
+            Text(
+                "TON CODE DE SALLE",
+                color = LinkCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(5.dp))
+
+            Text(
+                roomCode,
+                color = LinkGreen,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 5.sp
+            )
+
+            Text(
+                "Communique ce code au deuxième joueur.",
+                color = Color.White,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(LinkGreen.copy(alpha = 0.35f))
+        )
+
+        Spacer(Modifier.height(22.dp))
 
         Text(
             "REJOINDRE UNE PARTIE",
             color = LinkGreen,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Black
         )
 
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(9.dp))
 
         OutlinedTextField(
-            value = hostAddress,
-            onValueChange = { hostAddress = it },
+            value = enteredCode,
+            onValueChange = {
+                enteredCode = it
+                    .uppercase()
+                    .filter { character ->
+                        character.isLetterOrDigit()
+                    }
+                    .take(8)
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            enabled = !isConnected && !isConnecting,
+            enabled = !isConnected && !isConnecting && !isWaiting,
             label = {
-                Text("Adresse IP du téléphone hôte")
+                Text("Code de la salle")
             },
             placeholder = {
-                Text("Exemple : 192.168.1.25")
+                Text("Exemple : SBLNBCKQ")
             },
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal
+                keyboardType = KeyboardType.Ascii
             ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
@@ -167,53 +179,105 @@ fun GameLinkSetupScreen(
             )
         )
 
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(9.dp))
 
         LinkActionButton(
             text = if (isConnecting) {
                 "CONNEXION..."
             } else {
-                "REJOINDRE"
+                "REJOINDRE LA PARTIE"
             },
-            enabled = !isConnected && !isConnecting && !isWaiting,
+            enabled = enteredCode.length == 8 &&
+                !isConnected &&
+                !isConnecting &&
+                !isWaiting,
             onClick = {
-                connection.joinHost(hostAddress)
+                GameLinkSession.joinWebRoom(enteredCode)
             }
         )
 
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(22.dp))
 
-        Text(
-            statusText,
-            color = if (isConnected) LinkGreen else LinkCyan,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    1.dp,
+                    LinkCyan.copy(alpha = 0.5f),
+                    RoundedCornerShape(12.dp)
+                )
+                .background(
+                    Color(0xFF101A1D),
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    statusText,
+                    color = when {
+                        isConnected -> LinkGreen
+                        status == WebLinkConnection.Status.ERROR -> Color.Red
+                        else -> LinkCyan
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
 
-        if (receivedMessage.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
+                if (playerNumber > 0) {
+                    Spacer(Modifier.height(7.dp))
 
-            Text(
-                "REÇU : $receivedMessage",
-                color = Color.White,
-                fontSize = 9.sp,
-                textAlign = TextAlign.Center
-            )
+                    Text(
+                        "JOUEUR $playerNumber",
+                        color = LinkGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+
+                if (isWaiting) {
+                    Spacer(Modifier.height(7.dp))
+
+                    Text(
+                        "En attente du deuxième téléphone...",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                if (isConnected) {
+                    Spacer(Modifier.height(7.dp))
+
+                    Text(
+                        "LES DEUX TÉLÉPHONES SONT CONNECTÉS",
+                        color = LinkGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
 
-        if (isConnected) {
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(18.dp))
 
-            Text(
-                "LIAISON WI-FI ÉTABLIE",
-                color = LinkGreen,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black
+        if (isConnected || isWaiting || isConnecting) {
+            LinkActionButton(
+                text = "DÉCONNECTER",
+                enabled = true,
+                onClick = {
+                    GameLinkSession.disconnect()
+                },
+                secondary = true
             )
-        }
 
-        Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+        }
 
         LinkActionButton(
             text = "RETOUR",
@@ -222,80 +286,15 @@ fun GameLinkSetupScreen(
             secondary = true
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            "FiiFiiTron • PLAY • LINK • DREAM",
+            color = Color.Gray,
+            fontSize = 9.sp,
+            letterSpacing = 1.sp
+        )
     }
-}
-
-/**
- * Récupère l'adresse IPv4 du Wi-Fi actif.
- */
-private fun getLocalWifiAddress(context: Context): String? {
-    try {
-        val connectivityManager =
-            context.getSystemService(ConnectivityManager::class.java)
-
-        val activeNetwork = connectivityManager?.activeNetwork
-
-        if (activeNetwork != null) {
-            val capabilities =
-                connectivityManager.getNetworkCapabilities(activeNetwork)
-
-            val isWifi = capabilities?.hasTransport(
-                NetworkCapabilities.TRANSPORT_WIFI
-            ) == true
-
-            if (isWifi) {
-                val linkProperties =
-                    connectivityManager.getLinkProperties(activeNetwork)
-
-                linkProperties?.linkAddresses?.forEach { linkAddress ->
-                    val address = linkAddress.address
-
-                    if (address is Inet4Address &&
-                        !address.isLoopbackAddress &&
-                        address.isSiteLocalAddress
-                    ) {
-                        return address.hostAddress
-                    }
-                }
-            }
-        }
-    } catch (_: Exception) {
-    }
-
-    try {
-        val interfaces = NetworkInterface.getNetworkInterfaces()
-
-        while (interfaces.hasMoreElements()) {
-            val networkInterface = interfaces.nextElement()
-
-            if (!networkInterface.isUp ||
-                networkInterface.isLoopback ||
-                networkInterface.name.startsWith(
-                    "rmnet",
-                    ignoreCase = true
-                )
-            ) {
-                continue
-            }
-
-            val addresses = networkInterface.inetAddresses
-
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-
-                if (address is Inet4Address &&
-                    !address.isLoopbackAddress &&
-                    address.isSiteLocalAddress
-                ) {
-                    return address.hostAddress
-                }
-            }
-        }
-    } catch (_: Exception) {
-    }
-
-    return null
 }
 
 @Composable
@@ -310,7 +309,7 @@ private fun LinkActionButton(
         enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
-            .height(43.dp)
+            .height(46.dp)
             .border(
                 1.dp,
                 if (secondary) LinkCyan else LinkGreen,
