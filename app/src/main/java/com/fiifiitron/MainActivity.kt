@@ -261,6 +261,14 @@ fun FiiFiiTronApp() {
                         playingGameName = playingGameName,
                         gameEmulator = gameEmulator,
                         onEmulatorReady = { gameEmulator = it },
+                        onChooseMode = { mode ->
+                            selectedMenu = when (mode) {
+                                "CLASSIQUE" -> 0
+                                "LINK SOLO" -> 1
+                                else -> 2
+                            }
+                            activeMode = mode
+                        },
                         onExitGame = {
                             playingRom = null
                         },
@@ -283,7 +291,6 @@ fun FiiFiiTronApp() {
                             moveSelection(1)
                         },
                         onValidate = {
-                            // Le bouton A ne doit pas relancer la ROM en cours.
                             if (playingRom == null) {
                                 validateSelection()
                             }
@@ -313,6 +320,7 @@ private fun ConsoleShell(
     playingGameName: String,
     gameEmulator: NativeEmulator?,
     onEmulatorReady: (NativeEmulator?) -> Unit,
+    onChooseMode: (String) -> Unit,
     onExitGame: () -> Unit,
     onImport: () -> Unit,
     onPlay: () -> Unit,
@@ -382,7 +390,7 @@ private fun ConsoleShell(
                         .weight(1f),
                     selectedMenu = selectedMenu,
                     activeMode = activeMode,
-                    onSelect = { },
+                    onChooseMode = onChooseMode,
                     games = games,
                     selectedCartridge = selectedCartridge,
                     playingRom = playingRom,
@@ -488,7 +496,7 @@ private fun ScreenHousing(
     modifier: Modifier = Modifier,
     selectedMenu: Int,
     activeMode: String?,
-    onSelect: (Int) -> Unit,
+    onChooseMode: (String) -> Unit,
     games: List<CartridgeGame>,
     selectedCartridge: Int,
     playingRom: ByteArray?,
@@ -595,7 +603,9 @@ private fun ScreenHousing(
                     "UNE CONSOLE • UN JOUEUR",
                     Green,
                     selectedMenu == 0,
-                    onValidate
+                    onClick = {
+                        onChooseMode("CLASSIQUE")
+                    }
                 )
 
                 Spacer(Modifier.height(8.dp))
@@ -605,7 +615,9 @@ private fun ScreenHousing(
                     "DEUX CONSOLES • UN TÉLÉPHONE",
                     Cyan,
                     selectedMenu == 1,
-                    onValidate
+                    onClick = {
+                        onChooseMode("LINK SOLO")
+                    }
                 )
 
                 Spacer(Modifier.height(8.dp))
@@ -615,7 +627,9 @@ private fun ScreenHousing(
                     "DEUX TÉLÉPHONES • RÉSEAU",
                     Cyan,
                     selectedMenu == 2,
-                    onValidate
+                    onClick = {
+                        onChooseMode("GAME LINK")
+                    }
                 )
 
                 Spacer(Modifier.height(12.dp))
