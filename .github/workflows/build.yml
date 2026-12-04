@@ -71,22 +71,23 @@ jobs:
             CC="$CC" \
             -j2
 
-          test -f /tmp/SameBoy/build/lib/libsameboy.so
+          test -s /tmp/SameBoy/build/lib/libsameboy.a
           test -f /tmp/SameBoy/build/include/sameboy/gb.h
 
-          "$TOOLCHAIN/llvm-readelf" -h /tmp/SameBoy/build/lib/libsameboy.so
-          "$TOOLCHAIN/llvm-readelf" -d /tmp/SameBoy/build/lib/libsameboy.so
+          "$TOOLCHAIN/llvm-ar" t /tmp/SameBoy/build/lib/libsameboy.a
 
-      - name: Installer SameBoy dans le projet
+      - name: Installer SameBoy statiquement dans le projet
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/cpp/libs/arm64-v8a
           mkdir -p app/src/main/cpp/include/sameboy
 
-          cp /tmp/SameBoy/build/lib/libsameboy.so \
-            app/src/main/jniLibs/arm64-v8a/libsameboy.so
+          cp /tmp/SameBoy/build/lib/libsameboy.a \
+            app/src/main/cpp/libs/arm64-v8a/libsameboy.a
 
           cp /tmp/SameBoy/build/include/sameboy/*.h \
             app/src/main/cpp/include/sameboy/
+
+          test -s app/src/main/cpp/libs/arm64-v8a/libsameboy.a
 
       - name: Installer Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -98,7 +99,7 @@ jobs:
 
       - name: Vérifier les bibliothèques de l'APK
         run: |
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/libfiifiitron.so"
 
       - name: Publier l'APK
         uses: actions/upload-artifact@v4
