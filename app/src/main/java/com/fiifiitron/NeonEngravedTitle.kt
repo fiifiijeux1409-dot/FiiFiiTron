@@ -24,6 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * Lettres gravées dans la coque : biseau sombre côté haut/gauche,
+ * rebord éclairé côté bas/droite et lumière animée contenue dans les lettres.
+ */
 @Composable
 fun NeonEngravedTitle(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "engravedNeon")
@@ -33,7 +37,7 @@ fun NeonEngravedTitle(modifier: Modifier = Modifier) {
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = 3200,
+                durationMillis = 3600,
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
@@ -68,54 +72,73 @@ private fun EngravedNeonLine(
     letterSpacing: Int,
     sweep: Float
 ) {
-    val animatedBrush = Brush.horizontalGradient(
+    // La bande lumineuse se déplace dans le remplissage des lettres.
+    val innerLight = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF203612),
-            Color(0xFF203612),
-            Color(0xFF79B82B),
-            Color(0xFF00EFFF),
-            Color(0xFFE8FF9B),
-            Color(0xFF00EFFF),
-            Color(0xFF79B82B),
-            Color(0xFF203612)
+            Color(0xFF142510),
+            Color(0xFF142510),
+            Color(0xFF174B35),
+            Color(0xFF00AEBB),
+            Color(0xFFB8F75B),
+            Color(0xFF00DCEB),
+            Color(0xFF287A35),
+            Color(0xFF142510),
+            Color(0xFF142510)
         ),
-        startX = sweep * 420f - 210f,
-        endX = sweep * 420f + 210f
+        startX = sweep * 520f - 260f,
+        endX = sweep * 520f + 260f
     )
 
     Box(
         modifier = Modifier.wrapContentSize(),
         contentAlignment = Alignment.Center
     ) {
-        // Ombre intérieure basse : donne l'impression d'une gravure dans la coque.
+        // Fond de la cavité : les lettres paraissent creusées dans le plastique.
         Text(
             text = text,
-            modifier = Modifier.offset(x = 1.dp, y = 1.4.dp),
-            color = Color(0xFF263B14),
+            modifier = Modifier.offset(x = 0.8.dp, y = 0.8.dp),
+            color = Color(0xFF172512),
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = letterSpacing.sp
         )
 
-        // Bord supérieur éclairé, comme le rebord du plastique découpé.
+        // Ombre du rebord intérieur, inversée par rapport à un effet embossé.
         Text(
             text = text,
-            modifier = Modifier.offset(x = (-0.7).dp, y = (-0.7).dp),
-            color = Color(0xFFDFFF91).copy(alpha = 0.72f),
+            modifier = Modifier.offset(x = (-1.1).dp, y = (-1.1).dp),
+            style = TextStyle(
+                color = Color(0xFF182313),
+                shadow = Shadow(
+                    color = Color(0xFF080D08).copy(alpha = 0.95f),
+                    offset = Offset(1.2f, 1.2f),
+                    blurRadius = 1.5f
+                )
+            ),
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = letterSpacing.sp
         )
 
-        // La lumière traverse les lettres en continu, sans clignotement.
+        // Fine lumière sur le rebord opposé : elle donne la profondeur du trou.
+        Text(
+            text = text,
+            modifier = Modifier.offset(x = 1.0.dp, y = 1.0.dp),
+            color = Color(0xFFDAF58A).copy(alpha = 0.48f),
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = letterSpacing.sp
+        )
+
+        // LED animée dans la découpe, sans halo extérieur excessif.
         Text(
             text = text,
             style = TextStyle(
-                brush = animatedBrush,
+                brush = innerLight,
                 shadow = Shadow(
-                    color = Color(0xFF00EFFF).copy(alpha = 0.42f),
+                    color = Color(0xFF00DDEB).copy(alpha = 0.24f),
                     offset = Offset.Zero,
-                    blurRadius = 9f
+                    blurRadius = 2.2f
                 )
             ),
             fontSize = fontSize.sp,
