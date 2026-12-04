@@ -13,9 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Connexion GAME LINK par Internet.
  *
- * Le serveur Cloudflare attribue les joueurs :
- * premier téléphone = joueur 1
- * deuxième téléphone = joueur 2
+ * Premier téléphone : joueur 1, en attente.
+ * Deuxième téléphone : joueur 2.
+ * La partie est connectée lorsque les deux sont présents.
  */
 class WebLinkConnection(
     private val listener: Listener
@@ -143,7 +143,6 @@ class WebLinkConnection(
                             }
 
                             roomCode = code
-
                             notifyRoomCreated(code)
 
                             connectWebSocket(
@@ -244,7 +243,10 @@ class WebLinkConnection(
                 ) {
                     if (closed.get()) return
 
-                    processServerMessage(text)
+                    processServerMessage(
+                        text,
+                        waitingForPlayer
+                    )
                 }
 
                 override fun onFailure(
@@ -280,7 +282,10 @@ class WebLinkConnection(
         )
     }
 
-    private fun processServerMessage(message: String) {
+    private fun processServerMessage(
+        message: String,
+        waitingForPlayer: Boolean
+    ) {
         try {
             val json = JSONObject(message)
 
@@ -291,16 +296,23 @@ class WebLinkConnection(
 
                     notifyPlayerAssigned(playerNumber)
 
-                    notifyStatus(
-                        Status.CONNECTED,
-                        "JOUEUR $playerNumber CONNECTÉ"
-                    )
+                    if (waitingForPlayer) {
+                        notifyStatus(
+                            Status.WAITING_FOR_PLAYER,
+                            "JOUEUR $playerNumber : EN ATTENTE DU DEUXIÈME JOUEUR"
+                        )
+                    } else {
+                        notifyStatus(
+                            Status.CONNECTED,
+                            "JOUEUR $playerNumber CONNECTÉ"
+                        )
+                    }
                 }
 
                 "PLAYER_JOINED" -> {
                     notifyStatus(
                         Status.CONNECTED,
-                        "LE JOUEUR ${json.optInt("player")} A REJOINT LA PARTIE"
+                        "LES DEUX JOUEURS SONT CONNECTÉS"
                     )
                 }
 
@@ -331,9 +343,6 @@ class WebLinkConnection(
         }
     }
 
-    /**
-     * Ferme la connexion active sans détruire le client.
-     */
     private fun closeSocket() {
         intentionalClose = true
 
@@ -345,9 +354,6 @@ class WebLinkConnection(
         webSocket = null
     }
 
-    /**
-     * Déconnexion définitive de cette instance.
-     */
     fun disconnect() {
         if (!closed.compareAndSet(false, true)) return
 
