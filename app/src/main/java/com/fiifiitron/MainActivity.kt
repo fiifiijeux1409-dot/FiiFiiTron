@@ -1,4 +1,3 @@
-
 package com.fiifiitron
 
 import android.os.Bundle
@@ -401,21 +400,7 @@ private fun ConsoleShell(
 
                 Spacer(Modifier.height(10.dp))
 
-                Text(
-                    "FiiFiiTron",
-                    color = Color(0xFF263B14),
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp
-                )
-
-                Text(
-                    "NEON EDITION",
-                    color = Color(0xFF38551C),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp
-                )
+                NeonEngravedTitle()
 
                 Spacer(Modifier.height(15.dp))
 
@@ -656,7 +641,6 @@ private fun ScreenHousing(
         }
     }
 }
-
 
 @Composable
 private fun ModeButton(
@@ -934,7 +918,7 @@ private fun DPad(
         )
 
         Box(
-            Modifier
+            modifier = Modifier
                 .align(Alignment.CenterStart)
                 .width(48.dp)
                 .height(42.dp)
@@ -959,7 +943,7 @@ private fun DPad(
         )
 
         Box(
-            Modifier
+            modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .width(48.dp)
                 .height(42.dp)
