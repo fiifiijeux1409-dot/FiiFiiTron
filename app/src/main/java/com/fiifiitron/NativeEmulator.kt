@@ -48,8 +48,29 @@ class NativeEmulator {
     }
 
     fun runFrame(): IntArray? {
-        if (!isCreated) return null
-        return nativeRunFrame(nativeHandle)
+        if (!isCreated) {
+            throw IllegalStateException(
+                "HANDLE SAMEBOY INVALIDE"
+            )
+        }
+
+        val frame = nativeRunFrame(nativeHandle)
+
+        if (frame == null) {
+            val diagnostic = nativeGetLastFrameError(nativeHandle)
+
+            val message = when (diagnostic) {
+                1 -> "DIAGNOSTIC 1 : HANDLE SAMEBOY INVALIDE"
+                2 -> "DIAGNOSTIC 2 : MOTEUR SAMEBOY ABSENT"
+                3 -> "DIAGNOSTIC 3 : ALLOCATION IMAGE ANDROID IMPOSSIBLE"
+                4 -> "DIAGNOSTIC 4 : ERREUR TRANSFERT DES PIXELS JNI"
+                else -> "DIAGNOSTIC $diagnostic : ERREUR IMAGE INCONNUE"
+            }
+
+            throw IllegalStateException(message)
+        }
+
+        return frame
     }
 
     fun setButton(button: Int, pressed: Boolean) {
@@ -74,18 +95,34 @@ class NativeEmulator {
     }
 
     private external fun nativeCreate(): Long
+
     private external fun nativeDestroy(handle: Long)
-    private external fun nativeLoadRom(handle: Long, rom: ByteArray): Boolean
-    private external fun nativeRunFrame(handle: Long): IntArray?
+
+    private external fun nativeLoadRom(
+        handle: Long,
+        rom: ByteArray
+    ): Boolean
+
+    private external fun nativeRunFrame(
+        handle: Long
+    ): IntArray?
+
+    private external fun nativeGetLastFrameError(
+        handle: Long
+    ): Int
+
     private external fun nativeSetButton(
         handle: Long,
         button: Int,
         pressed: Boolean
     )
+
     private external fun nativeReadAudio(
         handle: Long,
         requestedFrames: Int
     ): ShortArray?
+
     private external fun nativeGetWidth(): Int
+
     private external fun nativeGetHeight(): Int
 }
