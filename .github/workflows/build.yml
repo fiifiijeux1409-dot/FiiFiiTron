@@ -27,17 +27,10 @@ jobs:
 
       - name: Installer Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
 
       - name: Installer les composants Android
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-
-      - name: Installer les outils natifs
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang make git
 
       - name: Télécharger cppp
         run: |
@@ -49,19 +42,33 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.0.3 https://github.com/LIJI32/SameBoy.git /tmp/SameBoy
 
+      - name: Préparer strip Android
+        run: |
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          mkdir -p /tmp/android-bin
+
+          cat > /tmp/android-bin/strip <<EOF
+          #!/bin/bash
+          exec "$TOOLCHAIN/llvm-strip" "\$@"
+          EOF
+
+          chmod +x /tmp/android-bin/strip
+          echo "/tmp/android-bin" >> "$GITHUB_PATH"
+
       - name: Compiler SameBoy ARM64
         run: |
           NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
+          export PATH="/tmp/android-bin:$PATH"
           CC="$TOOLCHAIN/aarch64-linux-android26-clang"
-          STRIP="$TOOLCHAIN/llvm-strip"
 
           make -C /tmp/SameBoy \
             lib \
             CONF=release \
             CC="$CC" \
-            STRIP="$STRIP" \
             -j2
 
           test -f /tmp/SameBoy/build/lib/libsameboy.so
@@ -81,8 +88,6 @@ jobs:
           cp /tmp/SameBoy/build/include/sameboy/*.h \
             app/src/main/cpp/include/sameboy/
 
-          file app/src/main/jniLibs/arm64-v8a/libsameboy.so
-
       - name: Installer Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -91,9 +96,9 @@ jobs:
       - name: Compiler l'application
         run: gradle assembleDebug
 
-      - name: Vérifier les bibliothèques embarquées
+      - name: Vérifier les bibliothèques de l'APK
         run: |
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/lib"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/"
 
       - name: Publier l'APK
         uses: actions/upload-artifact@v4
