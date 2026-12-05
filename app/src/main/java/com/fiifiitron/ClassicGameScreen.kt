@@ -1,4 +1,3 @@
-
 package com.fiifiitron
 
 import android.graphics.Bitmap
@@ -14,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -151,12 +149,10 @@ fun ClassicGameScreen(
                 return@LaunchedEffect
             }
 
-            // Recherche d'une sauvegarde existante.
             val savedData = withContext(Dispatchers.IO) {
                 saveStorage.readSave(gameName, romData)
             }
 
-            // Restauration des données de cartouche et du RTC.
             if (savedData != null) {
                 val restored = withContext(Dispatchers.Default) {
                     sessionEmulator.loadBattery(savedData)
@@ -219,8 +215,7 @@ fun ClassicGameScreen(
 
             audioTrack = track
             track.play()
-
-            // Un seul Bitmap pour toute la partie.
+                        // Un seul Bitmap réutilisé pendant toute la partie.
             val outputBitmap = withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(
                     160,
@@ -231,10 +226,9 @@ fun ClassicGameScreen(
 
             frameImage = outputBitmap.asImageBitmap()
 
+            // Le son cadence déjà le jeu à environ 60 images/s.
+            // On ne rajoute donc pas d'attente VSync ici.
             while (coroutineContext.isActive) {
-
-                // Synchronisation au début de chaque image.
-                withFrameNanos { }
 
                 val pixels = withContext(Dispatchers.Default) {
                     val result = sessionEmulator.runFrame()
@@ -263,7 +257,6 @@ fun ClassicGameScreen(
                     break
                 }
 
-                // Mise à jour du Bitmap existant.
                 outputBitmap.setPixels(
                     pixels,
                     0,
@@ -274,7 +267,7 @@ fun ClassicGameScreen(
                     144
                 )
 
-                // Invalidation du dessin sans recréer Image.
+                // Actualise l'image sans recréer le composant Image.
                 frameVersion++
 
                 // Sauvegarde automatique toutes les deux minutes.
@@ -294,7 +287,6 @@ fun ClassicGameScreen(
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
 
         } finally {
-            // Sauvegarde finale.
             try {
                 withContext(NonCancellable) {
                     val batteryData = withContext(Dispatchers.Default) {
@@ -364,8 +356,6 @@ fun ClassicGameScreen(
                             .fillMaxWidth()
                             .aspectRatio(160f / 144f)
                             .drawWithContent {
-                                // Cette lecture déclenche uniquement
-                                // un nouveau dessin, pas une recomposition.
                                 val currentVersion = frameVersion
                                 drawContent()
                             },
