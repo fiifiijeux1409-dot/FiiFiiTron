@@ -20,6 +20,9 @@ class NativeEmulator {
 
     private var nativeHandle: Long = 0L
 
+    @Volatile
+    private var serialByteListener: ((Int) -> Unit)? = null
+
     val isCreated: Boolean
         get() = nativeHandle != 0L
 
@@ -48,6 +51,45 @@ class NativeEmulator {
     }
 
     /**
+     * Installe le récepteur des octets série envoyés
+     * par le moteur natif.
+     */
+    fun setSerialByteListener(
+        listener: ((Int) -> Unit)?
+    ) {
+        serialByteListener = listener
+    }
+
+    /**
+     * Point d'entrée appelé par SameBoy via JNI
+     * lorsqu'un octet série doit être transmis.
+     */
+    fun onNativeSerialByte(value: Int) {
+        try {
+            serialByteListener?.invoke(value and 0xFF)
+        } catch (_: Throwable) {
+            // Une erreur réseau ne doit pas faire planter l'émulateur.
+        }
+    }
+
+    /**
+     * Injecte dans SameBoy un octet reçu du téléphone distant.
+     * Cette fonction sera utilisée par le pont réseau série.
+     */
+    fun receiveSerialByte(value: Int): Boolean {
+        if (!isCreated) return false
+
+        return try {
+            nativeQueueSerialByte(
+                nativeHandle,
+                value and 0xFF
+            )
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Renvoie la taille du bloc de sauvegarde SameBoy.
      * Ce bloc contient les données de cartouche et le RTC.
      */
@@ -63,7 +105,6 @@ class NativeEmulator {
 
     /**
      * Crée une sauvegarde complète de la cartouche.
-     * Renvoie null si aucune donnée sauvegardable n'est disponible.
      */
     fun saveBattery(): ByteArray? {
         if (!isCreated) return null
@@ -171,6 +212,8 @@ class NativeEmulator {
     fun close() {
         if (nativeHandle == 0L) return
 
+        serialByteListener = null
+
         nativeDestroy(nativeHandle)
         nativeHandle = 0L
     }
@@ -231,4 +274,9 @@ class NativeEmulator {
     private external fun nativeGetLastSerialByte(
         handle: Long
     ): Int
+
+    private external fun nativeQueueSerialByte(
+        handle: Long,
+        value: Int
+    ): Boolean
 }
