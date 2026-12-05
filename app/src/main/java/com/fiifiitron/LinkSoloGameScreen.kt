@@ -18,12 +18,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -43,13 +45,6 @@ private val LinkSoloBlack = Color(0xFF05090B)
 
 private const val LINK_SOLO_AUTO_SAVE_MS = 120_000L
 
-/**
- * Écran de jeu LINK SOLO.
- *
- * Deux moteurs indépendants fonctionnent simultanément.
- * Un seul écran est affiché à la fois.
- * Les sauvegardes passent par le SaveStorage commun.
- */
 @Composable
 fun LinkSoloGameScreen(
     player1Name: String,
@@ -199,9 +194,8 @@ fun LinkSoloGameScreen(
 
             var lastSaveTime = System.currentTimeMillis()
 
-            // Les deux consoles avancent à chaque tour.
-            // Seule l'image du joueur sélectionné est dessinée.
             while (coroutineContext.isActive) {
+                val currentPlayer = selectedPlayer
 
                 val displayedPixels = withContext(Dispatchers.Default) {
                     val frames = session.runBothFrames()
@@ -217,7 +211,7 @@ fun LinkSoloGameScreen(
                         )
                     }
 
-                    if (selectedPlayer == 0) {
+                    if (currentPlayer == 0) {
                         frames.first
                     } else {
                         frames.second
@@ -415,30 +409,22 @@ private fun PlayerSelector(
     Column(
         modifier = modifier
             .fillMaxHeight()
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 if (selected) {
                     Color(0xFF173B2A)
                 } else {
                     Color(0xFF10191D)
-                },
-                RoundedCornerShape(9.dp)
+                }
             )
-            .then(
-                Modifier
-                    .background(
-                        Color.Transparent,
-                        RoundedCornerShape(9.dp)
-                    )
+            .clickable(
+                enabled = enabled,
+                onClick = onClick
             )
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        androidx.compose.foundation.clickable(
-            enabled = enabled,
-            onClick = onClick
-        )
-
         Text(
             text = label,
             color = if (selected) LinkSoloGreen else LinkSoloCyan,
