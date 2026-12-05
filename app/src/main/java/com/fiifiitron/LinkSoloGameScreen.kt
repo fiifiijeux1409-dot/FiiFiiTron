@@ -1,4 +1,3 @@
-
 package com.fiifiitron
 
 import android.content.Context
@@ -80,6 +79,17 @@ fun LinkSoloGameScreen(
         mutableStateOf(false)
     }
 
+    // Référence partagée avec l'interface pour synchroniser
+    // le joueur sélectionné avec le moteur Link Solo.
+    var activeSession by remember {
+        mutableStateOf<LinkSoloSession?>(null)
+    }
+
+    // Chaque changement de joueur est transmis au moteur.
+    LaunchedEffect(activeSession, selectedPlayer) {
+        activeSession?.selectPlayer(selectedPlayer)
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -139,6 +149,7 @@ fun LinkSoloGameScreen(
         errorMessage = null
         sessionReady = false
         selectedPlayer = 0
+        activeSession = null
         onSessionReady(null)
 
         try {
@@ -156,6 +167,9 @@ fun LinkSoloGameScreen(
                 return@LaunchedEffect
             }
 
+            // Le joueur 1 est sélectionné au démarrage.
+            session.selectPlayer(0)
+            activeSession = session
             sessionReady = true
             onSessionReady(session)
 
@@ -249,6 +263,7 @@ fun LinkSoloGameScreen(
             } catch (_: Exception) {
             }
 
+            activeSession = null
             onSessionReady(null)
             sessionReady = false
 
@@ -396,7 +411,6 @@ fun LinkSoloGameScreen(
         )
     }
 }
-
 @Composable
 private fun PlayerSelector(
     label: String,
