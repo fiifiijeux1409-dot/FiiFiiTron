@@ -12,6 +12,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -248,7 +250,12 @@ fun FiiFiiTronApp() {
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
-                        }
+                   ```
+
+### Partie 2/6
+
+```kotlin
+      }
                 ) {
                     ConsoleShell(
                         selectedMenu = selectedMenu,
@@ -763,6 +770,781 @@ private fun ModeButton(
         }
     }
 }
+      }
+                ) {
+                    ConsoleShell(
+                        selectedMenu = selectedMenu,
+                        activeMode = activeMode,
+                        games = cartridges.map {
+                            it.toCartridgeGame()
+                        },
+                        selectedCartridge = selectedCartridge,
+                        playingRom = playingRom,
+                        playingGameName = playingGameName,
+                        gameEmulator = gameEmulator,
+                        onEmulatorReady = { gameEmulator = it },
+                        onChooseMode = { mode ->
+                            selectedMenu = when (mode) {
+                                "CLASSIQUE" -> 0
+                                "LINK SOLO" -> 1
+                                else -> 2
+                            }
+                            activeMode = mode
+                        },
+                        onExitGame = {
+                            playingRom = null
+                        },
+                        onImport = {
+                            importCartridge()
+                        },
+                        onPlay = {
+                            playSelectedCartridge()
+                        },
+                        onPrevious = {
+                            moveCartridge(-1)
+                        },
+                        onNext = {
+                            moveCartridge(1)
+                        },
+                        onUp = {
+                            moveSelection(-1)
+                        },
+                        onDown = {
+                            moveSelection(1)
+                        },
+                        onValidate = {
+                            if (playingRom == null) {
+                                validateSelection()
+                            }
+                        },
+                        onBack = {
+                            goBack()
+                        },
+                        onHome = {
+                            if (playingRom == null) {
+                                activeMode = null
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConsoleShell(
+    selectedMenu: Int,
+    activeMode: String?,
+    games: List<CartridgeGame>,
+    selectedCartridge: Int,
+    playingRom: ByteArray?,
+    playingGameName: String,
+    gameEmulator: NativeEmulator?,
+    onEmulatorReady: (NativeEmulator?) -> Unit,
+    onChooseMode: (String) -> Unit,
+    onExitGame: () -> Unit,
+    onImport: () -> Unit,
+    onPlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onValidate: () -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .shadow(30.dp, RoundedCornerShape(43.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFE8FF9B),
+                        Color(0xFFB8F34B),
+                        Color(0xFF85B92E),
+                        Color(0xFF42621C)
+                    )
+                ),
+                RoundedCornerShape(43.dp)
+            )
+            .border(
+                2.dp,
+                Brush.verticalGradient(
+                    listOf(GreenLight, Green, GreenDark)
+                ),
+                RoundedCornerShape(43.dp)
+            )
+            .padding(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFDFFF80),
+                            Color(0xFF9BCF39),
+                            Color(0xFF527A21)
+                        )
+                    ),
+                    RoundedCornerShape(35.dp)
+                )
+                .border(
+                    1.dp,
+                    GreenLight.copy(alpha = 0.8f),
+                    RoundedCornerShape(35.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 13.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                LightRail()
+
+                Spacer(Modifier.height(12.dp))
+
+                ScreenHousing(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    selectedMenu = selectedMenu,
+                    activeMode = activeMode,
+                    onChooseMode = onChooseMode,
+                    games = games,
+                    selectedCartridge = selectedCartridge,
+                    playingRom = playingRom,
+                    playingGameName = playingGameName,
+                    gameEmulator = gameEmulator,
+                    onEmulatorReady = onEmulatorReady,
+                    onExitGame = onExitGame,
+                    onImport = onImport,
+                    onPlay = onPlay,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onValidate = onValidate,
+                    onBack = onBack
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                NeonEngravedTitle()
+
+                Spacer(Modifier.height(15.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(125.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DPad(
+                        onUp = onUp,
+                        onDown = onDown,
+                        onLeft = onPrevious,
+                        onRight = onNext,
+                        onGameDirection = if (playingRom != null) { button, pressed ->
+                            gameEmulator?.setButton(button, pressed)
+                        } else null
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ActionKey(
+                            "B",
+                            onBack,
+                            onGamePress = if (playingRom != null) { pressed ->
+                                gameEmulator?.setButton(5, pressed)
+                            } else null
+                        )
+
+                        ActionKey(
+                            "A",
+                            onValidate,
+                            onGamePress = if (playingRom != null) { pressed ->
+                                gameEmulator?.setButton(4, pressed)
+                            } else null
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallKey(
+                        "SELECT",
+                        onImport,
+                        onGamePress = if (playingRom != null) { pressed ->
+                            gameEmulator?.setButton(6, pressed)
+                        } else null
+                                        )
+
+                    Spacer(Modifier.width(12.dp))
+
+                    HomeKey(if (playingRom != null) onExitGame else onHome)
+
+                    Spacer(Modifier.width(12.dp))
+
+                    SmallKey(
+                        "START",
+                        onValidate,
+                        onGamePress = if (playingRom != null) { pressed ->
+                            gameEmulator?.setButton(7, pressed)
+                        } else null
+                    )
+                }
+
+                Spacer(Modifier.height(13.dp))
+
+                Speaker()
+
+                Spacer(Modifier.height(13.dp))
+
+                LightRail()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenHousing(
+    modifier: Modifier = Modifier,
+    selectedMenu: Int,
+    activeMode: String?,
+    onChooseMode: (String) -> Unit,
+    games: List<CartridgeGame>,
+    selectedCartridge: Int,
+    playingRom: ByteArray?,
+    playingGameName: String,
+    gameEmulator: NativeEmulator?,
+    onEmulatorReady: (NativeEmulator?) -> Unit,
+    onExitGame: () -> Unit,
+    onImport: () -> Unit,
+    onPlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onValidate: () -> Unit,
+    onBack: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .shadow(16.dp, RoundedCornerShape(27.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF354548),
+                        Color(0xFF05090B),
+                        Color(0xFF202C30)
+                    )
+                ),
+                RoundedCornerShape(27.dp)
+            )
+            .border(
+                3.dp,
+                Color(0xFF10191C),
+                RoundedCornerShape(27.dp)
+            )
+            .padding(7.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF071C23),
+                            Color(0xFF02090D),
+                            Color(0xFF0B2119)
+                        )
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan.copy(alpha = 0.7f),
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusLed()
+
+                Text(
+                    "SYSTEM ONLINE",
+                    color = Cyan,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp
+                )
+
+                StatusLed()
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (playingRom != null) {
+                ClassicGameScreen(
+                    romData = playingRom,
+                    gameName = playingGameName,
+                    onExit = onExitGame,
+                    onEmulatorReady = onEmulatorReady
+                )
+            } else if (activeMode == null) {
+                Text(
+                    "FiiFiiTron",
+                    color = Green,
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.Black
+                )
+
+                Text(
+                    "PLAY • LINK • DREAM",
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+
+                Spacer(Modifier.height(15.dp))
+
+                ModeButton(
+                    "CLASSIQUE",
+                    "UNE CONSOLE • UN JOUEUR",
+                    Green,
+                    selectedMenu == 0,
+                    onClick = {
+                        onChooseMode("CLASSIQUE")
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                ModeButton(
+                    "LINK SOLO",
+                    "DEUX CONSOLES • UN TÉLÉPHONE",
+                    Cyan,
+                    selectedMenu == 1,
+                    onClick = {
+                        onChooseMode("LINK SOLO")
+                    )
+
+                    Spacer(Modifier.width(12.dp))
+
+                    HomeKey(if (playingRom != null) onExitGame else onHome)
+
+                    Spacer(Modifier.width(12.dp))
+
+                    SmallKey(
+                        "START",
+                        onValidate,
+                        onGamePress = if (playingRom != null) { pressed ->
+                            gameEmulator?.setButton(7, pressed)
+                        } else null
+                    )
+                }
+
+                Spacer(Modifier.height(13.dp))
+
+                Speaker()
+
+                Spacer(Modifier.height(13.dp))
+
+                LightRail()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenHousing(
+    modifier: Modifier = Modifier,
+    selectedMenu: Int,
+    activeMode: String?,
+    onChooseMode: (String) -> Unit,
+    games: List<CartridgeGame>,
+    selectedCartridge: Int,
+    playingRom: ByteArray?,
+    playingGameName: String,
+    gameEmulator: NativeEmulator?,
+    onEmulatorReady: (NativeEmulator?) -> Unit,
+    onExitGame: () -> Unit,
+    onImport: () -> Unit,
+    onPlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onValidate: () -> Unit,
+    onBack: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .shadow(16.dp, RoundedCornerShape(27.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF354548),
+                        Color(0xFF05090B),
+                        Color(0xFF202C30)
+                    )
+                ),
+                RoundedCornerShape(27.dp)
+            )
+            .border(
+                3.dp,
+                Color(0xFF10191C),
+                RoundedCornerShape(27.dp)
+            )
+            .padding(7.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF071C23),
+                            Color(0xFF02090D),
+                            Color(0xFF0B2119)
+                        )
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
+                .border(
+                    1.5.dp,
+                    Cyan.copy(alpha = 0.7f),
+                    RoundedCornerShape(20.dp)
+                )
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusLed()
+
+                Text(
+                    "SYSTEM ONLINE",
+                    color = Cyan,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp
+                )
+
+                StatusLed()
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (playingRom != null) {
+                ClassicGameScreen(
+                    romData = playingRom,
+                    gameName = playingGameName,
+                    onExit = onExitGame,
+                    onEmulatorReady = onEmulatorReady
+                )
+            } else if (activeMode == null) {
+                Text(
+                    "FiiFiiTron",
+                    color = Green,
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.Black
+                )
+
+                Text(
+                    "PLAY • LINK • DREAM",
+                    color = Cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+
+                Spacer(Modifier.height(15.dp))
+
+                ModeButton(
+                    "CLASSIQUE",
+                    "UNE CONSOLE • UN JOUEUR",
+                    Green,
+                    selectedMenu == 0,
+                    onClick = {
+                        onChooseMode("CLASSIQUE")
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                ModeButton(
+                    "LINK SOLO",
+                    "DEUX CONSOLES • UN TÉLÉPHONE",
+                    Cyan,
+                    selectedMenu == 1,
+                    onClick = {
+                        onChooseMode("LINK SOLO")
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                ModeButton(
+                    "GAME LINK",
+                    "DEUX TÉLÉPHONES • RÉSEAU",
+                    Cyan,
+                    selectedMenu == 2,
+                    onClick = {
+                        onChooseMode("GAME LINK")
+                    }
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    "GAME BOY  •  GAME BOY COLOR",
+                    color = Green,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+            } else if (activeMode == "GAME LINK") {
+                GameLinkSetupScreen(
+                    onBack = onBack
+                )
+            } else {
+                CartridgeLibrary(
+                    games = games,
+                    selectedIndex = selectedCartridge,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onAddGame = onImport,
+                    onPlay = onPlay,
+                    onBack = onBack
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(
+    title: String,
+    subtitle: String,
+    glow: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "selection")
+
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "menuPress"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
+            .shadow(
+                if (pressed) 5.dp else if (selected) 12.dp else 5.dp,
+                RoundedCornerShape(13.dp)
+            )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF17272A),
+                        Color(0xFF071115),
+                        Color(0xFF101E20)
+                    )
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                glow.copy(
+                    alpha = if (selected) pulse else 0.75f
+                ),
+                RoundedCornerShape(13.dp)
+            )                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                ModeButton(
+                    "GAME LINK",
+                    "DEUX TÉLÉPHONES • RÉSEAU",
+                    Cyan,
+                    selectedMenu == 2,
+                    onClick = {
+                        onChooseMode("GAME LINK")
+                    }
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    "GAME BOY  •  GAME BOY COLOR",
+                    color = Green,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+            } else if (activeMode == "GAME LINK") {
+                GameLinkSetupScreen(
+                    onBack = onBack
+                )
+            } else {
+                CartridgeLibrary(
+                    games = games,
+                    selectedIndex = selectedCartridge,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onAddGame = onImport,
+                    onPlay = onPlay,
+                    onBack = onBack
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(
+    title: String,
+    subtitle: String,
+    glow: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "selection")
+
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(90),
+        label = "menuPress"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                translationY = if (pressed) 2f else 0f
+            }
+            .shadow(
+                if (pressed) 5.dp else if (selected) 12.dp else 5.dp,
+                RoundedCornerShape(13.dp)
+            )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF17272A),
+                        Color(0xFF071115),
+                        Color(0xFF101E20)
+                    )
+                ),
+                RoundedCornerShape(13.dp)
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                glow.copy(
+                    alpha = if (selected) pulse else 0.75f
+                ),
+                RoundedCornerShape(13.dp)
+            )
+                    RoundedCornerShape(13.dp)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() }
+            .padding(horizontal = 11.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .shadow(
+                    if (selected) 10.dp else 3.dp,
+                    CircleShape
+                )
+                .background(
+                    if (selected) glow else glow.copy(alpha = 0.7f),
+                    CircleShape
+                )
+        )
+
+        Spacer(Modifier.width(12.dp))
+
+        Column {
+            Text(
+                title,
+                color = if (selected) GreenLight else Green,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp
+            )
+
+            Spacer(Modifier.height(3.dp))
+
+            Text(
+                subtitle,
+                color = Cyan,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
 
 @Composable
 private fun DPad(
@@ -819,6 +1601,69 @@ private fun DPad(
                 3.dp,
                 Cyan.copy(alpha = ringGlow),
                 CircleShape
+            )
+            .then(
+                if (onGameDirection != null) {
+                    Modifier.pointerInput(onGameDirection) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false
+                            )
+                            val pointerId = down.id
+                            val activeDirections = mutableSetOf<Int>()
+
+                            fun updateDirections(
+                                position: androidx.compose.ui.geometry.Offset
+                            ) {
+                                val centerX = size.width / 2f
+                                val centerY = size.height / 2f
+                                val threshold = size.minDimension * 0.18f
+                                val dx = position.x - centerX
+                                val dy = position.y - centerY
+
+                                val nextDirections = mutableSetOf<Int>()
+
+                                if (dx <= -threshold) nextDirections.add(1)
+                                if (dx >= threshold) nextDirections.add(0)
+                                if (dy <= -threshold) nextDirections.add(2)
+                                if (dy >= threshold) nextDirections.add(3)
+
+                                (activeDirections - nextDirections).forEach {
+                                    onGameDirection(it, false)
+                                }
+
+                                (nextDirections - activeDirections).forEach {
+                                    onGameDirection(it, true)
+                                }
+
+                                activeDirections.clear()
+                                activeDirections.addAll(nextDirections)
+                            }
+
+                            try {
+                                updateDirections(down.position)
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull {
+                                        it.id == pointerId
+                                    } ?: break
+
+                                    updateDirections(change.position)
+                                    change.consume()
+
+                                    if (!change.pressed) break
+                                }
+                            } finally {
+                                activeDirections.forEach {
+                                    onGameDirection(it, false)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
             )
             .padding(7.dp),
         contentAlignment = Alignment.Center
@@ -885,25 +1730,12 @@ private fun DPad(
                 .width(42.dp)
                 .height(48.dp)
                 .then(
-                    if (onGameDirection != null) {
-                        Modifier.pointerInput(onGameDirection) {
-                            detectTapGestures(
-                                onPress = {
-                                    onGameDirection(2, true)
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        onGameDirection(2, false)
-                                    }
-                                }
-                            )
-                        }
-                    } else {
+                    if (onGameDirection == null) {
                         Modifier.clickable(
                             interactionSource = upInteraction,
                             indication = null
                         ) { onUp() }
-                    }
+                    } else Modifier
                 )
         )
 
@@ -913,25 +1745,12 @@ private fun DPad(
                 .width(42.dp)
                 .height(48.dp)
                 .then(
-                    if (onGameDirection != null) {
-                        Modifier.pointerInput(onGameDirection) {
-                            detectTapGestures(
-                                onPress = {
-                                    onGameDirection(3, true)
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        onGameDirection(3, false)
-                                    }
-                                }
-                            )
-                        }
-                    } else {
+                    if (onGameDirection == null) {
                         Modifier.clickable(
                             interactionSource = downInteraction,
                             indication = null
                         ) { onDown() }
-                    }
+                    } else Modifier
                 )
         )
 
@@ -941,22 +1760,9 @@ private fun DPad(
                 .width(48.dp)
                 .height(42.dp)
                 .then(
-                    if (onGameDirection != null) {
-                        Modifier.pointerInput(onGameDirection) {
-                            detectTapGestures(
-                                onPress = {
-                                    onGameDirection(1, true)
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        onGameDirection(1, false)
-                                    }
-                                }
-                            )
-                        }
-                    } else {
+                    if (onGameDirection == null) {
                         Modifier.clickable { onLeft() }
-                    }
+                    } else Modifier
                 )
         )
 
@@ -966,22 +1772,9 @@ private fun DPad(
                 .width(48.dp)
                 .height(42.dp)
                 .then(
-                    if (onGameDirection != null) {
-                        Modifier.pointerInput(onGameDirection) {
-                            detectTapGestures(
-                                onPress = {
-                                    onGameDirection(0, true)
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        onGameDirection(0, false)
-                                    }
-                                }
-                            )
-                        }
-                    } else {
+                    if (onGameDirection == null) {
                         Modifier.clickable { onRight() }
-                    }
+                    } else Modifier
                 )
         )
 
@@ -1006,7 +1799,6 @@ private fun DPad(
         )
     }
 }
-
 @Composable
 private fun ActionKey(
     label: String,
@@ -1209,7 +2001,7 @@ private fun HomeKey(onClick: () -> Unit) {
         modifier = Modifier
             .size(52.dp)
             .graphicsLayer {
-                scaleX = pressScale
+                    scaleX = pressScale
                 scaleY = pressScale
                 translationY = if (pressed) 3f else 0f
             }
