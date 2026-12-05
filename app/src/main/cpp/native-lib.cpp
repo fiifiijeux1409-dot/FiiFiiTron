@@ -1,3 +1,4 @@
+
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
@@ -540,9 +541,30 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
                 emulator->audioFrameCount = 0;
             }
 
+            // Détection du modèle à partir de l'en-tête de la ROM.
+            // Le bit 7 de l'octet 0x143 indique la compatibilité GBC.
+            const auto* romBytes =
+                reinterpret_cast<const uint8_t*>(bytes);
+
+            const bool colorCompatible =
+                (romBytes[0x143] & 0x80) != 0;
+
+            GB_switch_model_and_reset(
+                emulator->gb,
+                colorCompatible ? GB_MODEL_CGB_E : GB_MODEL_DMG_B
+            );
+
+            if (!colorCompatible) {
+                // Palette verte officielle de la Game Boy originale.
+                GB_set_palette(
+                    emulator->gb,
+                    &GB_PALETTE_DMG
+                );
+            }
+
             GB_load_rom_from_buffer(
                 emulator->gb,
-                reinterpret_cast<const uint8_t*>(bytes),
+                romBytes,
                 static_cast<size_t>(length)
             );
 
@@ -799,6 +821,7 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
 
     return result;
 }
+
 JNIEXPORT jint JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeGetLastFrameError(
     JNIEnv*,
@@ -871,9 +894,6 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         return nullptr;
     }
 
-    // Une image Game Boy produit environ 804 frames audio
-    // à 48 kHz. On lit au minimum cette quantité si elle
-    // est disponible, sans fabriquer de silence artificiel.
     const int framesToRequest = std::min(
         std::max(
             requestedFrames,
@@ -914,8 +934,6 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         }
     }
 
-    // Retourne uniquement les échantillons réellement lus.
-    // Aucun remplissage avec des zéros.
     const jsize sampleCount =
         static_cast<jsize>(framesToRead * 2);
 
