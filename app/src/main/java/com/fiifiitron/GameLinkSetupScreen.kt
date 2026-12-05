@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -32,6 +33,8 @@ fun GameLinkSetupScreen(
     onBack: () -> Unit,
     onConnected: () -> Unit = {}
 ) {
+    val context = LocalContext.current.applicationContext
+
     val status = GameLinkSession.webStatus
     val statusText = GameLinkSession.webStatusMessage
     val roomCode = GameLinkSession.webRoomCode
@@ -94,6 +97,7 @@ fun GameLinkSetupScreen(
             },
             enabled = !isConnected && !isWaiting && !isConnecting,
             onClick = {
+                GameLinkKeepAliveService.start(context)
                 GameLinkSession.createWebRoom()
             }
         )
@@ -192,6 +196,7 @@ fun GameLinkSetupScreen(
                 !isConnecting &&
                 !isWaiting,
             onClick = {
+                GameLinkKeepAliveService.start(context)
                 GameLinkSession.joinWebRoom(enteredCode)
             }
         )
@@ -272,6 +277,7 @@ fun GameLinkSetupScreen(
                 enabled = true,
                 onClick = {
                     GameLinkSession.disconnect()
+                    GameLinkKeepAliveService.stop(context)
                 },
                 secondary = true
             )
