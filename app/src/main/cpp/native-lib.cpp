@@ -69,7 +69,6 @@ uint32_t encodePixel(
            static_cast<uint32_t>(b);
 }
 
-// Envoie un octet vers Kotlin, qui le transmet au WebSocket.
 void sendSerialByteToJava(Emulator* emulator, uint8_t value) {
     if (!emulator ||
         !emulator->javaVm ||
@@ -112,8 +111,6 @@ void sendSerialByteToJava(Emulator* emulator, uint8_t value) {
     }
 }
 
-// Le premier callback arrive au lancement du transfert,
-// avant le premier bit.
 void observeSerialBit(
     GB_gameboy_t* gb,
     bool bitToSend
@@ -130,9 +127,7 @@ void observeSerialBit(
         emulator->serialTransferCount.fetch_add(1);
 
         const uint8_t outgoing =
-            static_cast<uint8_t>(
-                gb->io_registers[GB_IO_SB]
-            );
+            GB_read_memory(gb, 0xFF01);
 
         emulator->serialLastByte.store(
             static_cast<int>(outgoing)
@@ -156,8 +151,6 @@ void observeSerialBit(
     }
 }
 
-// Le maître interne attend l'octet distant et renvoie
-// ses bits, du bit le plus significatif au moins significatif.
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
@@ -202,16 +195,13 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
     return incomingBit;
 }
 
-// Un appareil réglé en horloge externe est l'esclave.
 void processExternalSerial(Emulator* emulator) {
     if (!emulator || !emulator->gb) {
         return;
     }
 
     const uint8_t sc =
-        static_cast<uint8_t>(
-            emulator->gb->io_registers[GB_IO_SC]
-        );
+        GB_read_memory(emulator->gb, 0xFF02);
 
     const bool active = (sc & 0x80) != 0;
     const bool externalClock = (sc & 0x01) == 0;
@@ -223,9 +213,7 @@ void processExternalSerial(Emulator* emulator) {
 
     if (!emulator->externalSerialStartSent) {
         const uint8_t outgoing =
-            static_cast<uint8_t>(
-                emulator->gb->io_registers[GB_IO_SB]
-            );
+            GB_read_memory(emulator->gb, 0xFF01);
 
         emulator->serialTransferCount.fetch_add(1);
         emulator->serialLastByte.store(
@@ -257,7 +245,6 @@ void processExternalSerial(Emulator* emulator) {
         return;
     }
 
-    // API SameBoy prévue pour un esclave en horloge externe.
     for (int bit = 7; bit >= 0; --bit) {
         const bool value =
             ((incoming >> bit) & 1) != 0;
@@ -313,12 +300,6 @@ Emulator* getEmulator(jlong handle) {
     );
 }
 
-/*
- * Démarrage logiciel Game Boy Color.
- *
- * En l'absence de BIOS externe, on place directement
- * le processeur dans son état de sortie du démarrage.
- */
 bool initializeAfterBoot(GB_gameboy_t* gb) {
     if (gb == nullptr) {
         return false;
@@ -962,7 +943,6 @@ Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
     return SCREEN_HEIGHT;
 }
 
-// Ajoute un octet reçu du téléphone distant dans la file native.
 JNIEXPORT jboolean JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeQueueSerialByte(
     JNIEnv*,
@@ -994,8 +974,6 @@ Java_com_fiifiitron_NativeEmulator_nativeQueueSerialByte(
 
     return JNI_TRUE;
 }
-
-// Diagnostics série accessibles depuis Kotlin.
 
 JNIEXPORT jint JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeGetSerialTransferCount(
