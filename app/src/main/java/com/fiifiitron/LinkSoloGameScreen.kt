@@ -113,7 +113,6 @@ fun LinkSoloGameScreen(
                 ).show()
             }
         } else {
-            // Annulation : ne surtout pas démarrer sans sauvegardes.
             folderReady = false
 
             Toast.makeText(
@@ -308,37 +307,8 @@ fun LinkSoloGameScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            PlayerSelector(
-                label = "JOUEUR 1",
-                gameName = player1Name,
-                selected = selectedPlayer == 0,
-                enabled = sessionReady,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    selectedPlayer = 0
-                }
-            )
-
-            PlayerSelector(
-                label = "JOUEUR 2",
-                gameName = player2Name,
-                selected = selectedPlayer == 1,
-                enabled = sessionReady,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    selectedPlayer = 1
-                }
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
+        // Zone de jeu : elle occupe l'espace disponible.
+        // Les boutons restent désormais sous cette zone.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -395,20 +365,39 @@ fun LinkSoloGameScreen(
             }
         }
 
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Text(
-            text = if (selectedPlayer == 0) {
-                "ÉCRAN ACTUEL : JOUEUR 1"
-            } else {
-                "ÉCRAN ACTUEL : JOUEUR 2"
-            },
-            color = LinkSoloGreen,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Black
-        )
+        // Boutons placés sous l'image, avec une hauteur plus confortable.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PlayerSelector(
+                label = "JOUEUR 1",
+                gameName = player1Name,
+                selected = selectedPlayer == 0,
+                enabled = sessionReady,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    selectedPlayer = 0
+                }
+            )
 
-        Spacer(Modifier.height(4.dp))
+            PlayerSelector(
+                label = "JOUEUR 2",
+                gameName = player2Name,
+                selected = selectedPlayer == 1,
+                enabled = sessionReady,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    selectedPlayer = 1
+                }
+            )
+        }
+
+        Spacer(Modifier.height(5.dp))
 
         Text(
             text = "LES DEUX CONSOLES RESTENT ACTIVES",
@@ -431,7 +420,7 @@ private fun PlayerSelector(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) {
                     Color(0xFF173B2A)
@@ -443,14 +432,14 @@ private fun PlayerSelector(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(horizontal = 4.dp, vertical = 3.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
             color = if (selected) LinkSoloGreen else LinkSoloCyan,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Black
         )
 
