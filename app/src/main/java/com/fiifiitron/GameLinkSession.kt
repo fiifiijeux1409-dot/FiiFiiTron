@@ -11,14 +11,15 @@ import androidx.compose.runtime.setValue
  * Session GAME LINK partagée dans toute l'application.
  *
  * L'ancien transport Wi-Fi est conservé.
- * Le nouveau transport Web est ajouté séparément.
+ * Le transport Web prend maintenant en charge les messages
+ * texte et binaires.
  */
 object GameLinkSession {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // --------------------------------------------------
-    // ÉTAT DE L'ANCIENNE CONNEXION WI-FI
+    // ANCIENNE CONNEXION WI-FI
     // --------------------------------------------------
 
     var status by mutableStateOf(
@@ -43,10 +44,6 @@ object GameLinkSession {
     var receivedMessage by mutableStateOf("")
         private set
 
-    /**
-     * Ancienne connexion Wi-Fi.
-     * Conservée pour ne pas casser l'écran actuel.
-     */
     val connection = WifiLinkConnection(
         object : WifiLinkConnection.Listener {
 
@@ -100,6 +97,12 @@ object GameLinkSession {
     var webReceivedMessage by mutableStateOf("")
         private set
 
+    /**
+     * Dernier paquet binaire reçu depuis l'autre joueur.
+     */
+    var webReceivedBinary by mutableStateOf<ByteArray?>(null)
+        private set
+
     var isWebConnected by mutableStateOf(false)
         private set
 
@@ -141,6 +144,12 @@ object GameLinkSession {
                 }
             }
 
+            override fun onBinaryMessageReceived(message: ByteArray) {
+                mainHandler.post {
+                    webReceivedBinary = message.copyOf()
+                }
+            }
+
             override fun onRoomCreated(code: String) {
                 mainHandler.post {
                     webRoomCode = code
@@ -163,17 +172,40 @@ object GameLinkSession {
         webRoomCode = ""
         webPlayerNumber = 0
         webReceivedMessage = ""
+        webReceivedBinary = null
+
         webConnection.createRoom()
     }
 
     fun joinWebRoom(code: String) {
         webPlayerNumber = 0
         webReceivedMessage = ""
+        webReceivedBinary = null
+
         webConnection.joinRoom(code)
     }
 
+    /**
+     * Envoi d'un message texte.
+     */
     fun sendWebMessage(message: String) {
         webConnection.sendMessage(message)
+    }
+
+    /**
+     * Envoi d'un paquet binaire vers l'autre joueur.
+     */
+    fun sendWebBinaryMessage(message: ByteArray) {
+        webConnection.sendBinaryMessage(message)
+    }
+
+    /**
+     * Permet de récupérer le dernier paquet puis de le consommer.
+     */
+    fun consumeWebBinaryMessage(): ByteArray? {
+        val message = webReceivedBinary?.copyOf()
+        webReceivedBinary = null
+        return message
     }
 
     // --------------------------------------------------
@@ -200,6 +232,7 @@ object GameLinkSession {
         webRoomCode = ""
         webPlayerNumber = 0
         webReceivedMessage = ""
+        webReceivedBinary = null
         isWebConnected = false
         isWebWaiting = false
         isWebConnecting = false
