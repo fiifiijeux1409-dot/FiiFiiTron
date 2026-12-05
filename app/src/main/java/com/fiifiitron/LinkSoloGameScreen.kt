@@ -285,7 +285,12 @@ fun LinkSoloGameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LinkSoloBlack)
-            .padding(8.dp),
+            .padding(
+                start = 8.dp,
+                top = 8.dp,
+                end = 8.dp,
+                bottom = 2.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -307,8 +312,6 @@ fun LinkSoloGameScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Zone de jeu : elle occupe l'espace disponible.
-        // Les boutons restent désormais sous cette zone.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -367,7 +370,6 @@ fun LinkSoloGameScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Boutons placés sous l'image, avec une hauteur plus confortable.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,15 +398,6 @@ fun LinkSoloGameScreen(
                 }
             )
         }
-
-        Spacer(Modifier.height(5.dp))
-
-        Text(
-            text = "LES DEUX CONSOLES RESTENT ACTIVES",
-            color = LinkSoloCyan,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }
 
