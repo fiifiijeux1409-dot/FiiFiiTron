@@ -7,6 +7,9 @@
 #include <mutex>
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <chrono>
+#include <deque>
 
 #include <sameboy/gb.h>
 
@@ -21,7 +24,6 @@ struct Emulator {
     GB_gameboy_t* gb = nullptr;
 
     std::array<uint32_t, SCREEN_WIDTH * SCREEN_HEIGHT> pixels{};
-
     std::array<int16_t, AUDIO_BUFFER_FRAMES * 2> audioBuffer{};
 
     size_t audioReadPosition = 0;
@@ -33,7 +35,6 @@ struct Emulator {
 
     std::atomic<int> lastFrameError{0};
 
-    // Diagnostics passifs du bus série.
     std::atomic<int> serialTransferCount{0};
     std::atomic<int> serialByteCount{0};
     std::atomic<int> serialLastByte{0};
@@ -42,6 +43,18 @@ struct Emulator {
     uint8_t serialCurrentByte = 0;
 
     bool romLoaded = false;
+
+    std::mutex serialMutex;
+    std::condition_variable serialCondition;
+    std::deque<uint8_t> incomingSerialBytes;
+
+    uint8_t incomingSerialByte = 0xFF;
+    int incomingSerialBit = 0;
+    bool externalSerialStartSent = false;
+
+    JavaVM* javaVm = nullptr;
+    jobject javaOwner = nullptr;
+    jmethodID serialByteMethod = nullptr;
 };
 
 uint32_t encodePixel(
@@ -56,8 +69,51 @@ uint32_t encodePixel(
            static_cast<uint32_t>(b);
 }
 
-// Observation passive des bits série.
-// Aucun bit reçu ou envoyé n'est modifié ici.
+// Envoie un octet vers Kotlin, qui le transmet au WebSocket.
+void sendSerialByteToJava(Emulator* emulator, uint8_t value) {
+    if (!emulator ||
+        !emulator->javaVm ||
+        !emulator->javaOwner ||
+        !emulator->serialByteMethod) {
+        return;
+    }
+
+    JNIEnv* env = nullptr;
+    bool attachedHere = false;
+
+    jint status = emulator->javaVm->GetEnv(
+        reinterpret_cast<void**>(&env),
+        JNI_VERSION_1_6
+    );
+
+    if (status == JNI_EDETACHED) {
+        if (emulator->javaVm->AttachCurrentThread(
+                &env, nullptr) != JNI_OK) {
+            return;
+        }
+
+        attachedHere = true;
+    } else if (status != JNI_OK || env == nullptr) {
+        return;
+    }
+
+    env->CallVoidMethod(
+        emulator->javaOwner,
+        emulator->serialByteMethod,
+        static_cast<jint>(value)
+    );
+
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+
+    if (attachedHere) {
+        emulator->javaVm->DetachCurrentThread();
+    }
+}
+
+// Le premier callback arrive au lancement du transfert,
+// avant le premier bit.
 void observeSerialBit(
     GB_gameboy_t* gb,
     bool bitToSend
@@ -65,15 +121,24 @@ void observeSerialBit(
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
 
-    if (emulator == nullptr) {
+    if (!emulator) {
         return;
     }
 
-    // Le premier appel du callback commence un transfert.
-    // On compte ensuite les huit bits successifs.
     if (emulator->serialBitCount == 0) {
         emulator->serialCurrentByte = 0;
         emulator->serialTransferCount.fetch_add(1);
+
+        const uint8_t outgoing =
+            static_cast<uint8_t>(
+                gb->io_registers[GB_IO_SB]
+            );
+
+        emulator->serialLastByte.store(
+            static_cast<int>(outgoing)
+        );
+
+        sendSerialByteToJava(emulator, outgoing);
     }
 
     emulator->serialCurrentByte =
@@ -84,17 +149,126 @@ void observeSerialBit(
 
     emulator->serialBitCount++;
 
-    // Un octet complet contient huit bits.
     if (emulator->serialBitCount >= 8) {
-        emulator->serialLastByte.store(
-            static_cast<int>(emulator->serialCurrentByte)
-        );
-
         emulator->serialByteCount.fetch_add(1);
-
         emulator->serialBitCount = 0;
         emulator->serialCurrentByte = 0;
     }
+}
+
+// Le maître interne attend l'octet distant et renvoie
+// ses bits, du bit le plus significatif au moins significatif.
+bool receiveSerialBit(GB_gameboy_t* gb) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (!emulator) {
+        return true;
+    }
+
+    if (emulator->incomingSerialBit == 0) {
+        std::unique_lock<std::mutex> lock(
+            emulator->serialMutex
+        );
+
+        const bool available =
+            emulator->serialCondition.wait_for(
+                lock,
+                std::chrono::seconds(10),
+                [emulator]() {
+                    return !emulator->incomingSerialBytes.empty();
+                }
+            );
+
+        if (!available) {
+            emulator->incomingSerialByte = 0xFF;
+        } else {
+            emulator->incomingSerialByte =
+                emulator->incomingSerialBytes.front();
+
+            emulator->incomingSerialBytes.pop_front();
+        }
+    }
+
+    const int shift =
+        7 - emulator->incomingSerialBit;
+
+    const bool incomingBit =
+        ((emulator->incomingSerialByte >> shift) & 1) != 0;
+
+    emulator->incomingSerialBit =
+        (emulator->incomingSerialBit + 1) & 7;
+
+    return incomingBit;
+}
+
+// Un appareil réglé en horloge externe est l'esclave.
+void processExternalSerial(Emulator* emulator) {
+    if (!emulator || !emulator->gb) {
+        return;
+    }
+
+    const uint8_t sc =
+        static_cast<uint8_t>(
+            emulator->gb->io_registers[GB_IO_SC]
+        );
+
+    const bool active = (sc & 0x80) != 0;
+    const bool externalClock = (sc & 0x01) == 0;
+
+    if (!active || !externalClock) {
+        emulator->externalSerialStartSent = false;
+        return;
+    }
+
+    if (!emulator->externalSerialStartSent) {
+        const uint8_t outgoing =
+            static_cast<uint8_t>(
+                emulator->gb->io_registers[GB_IO_SB]
+            );
+
+        emulator->serialTransferCount.fetch_add(1);
+        emulator->serialLastByte.store(
+            static_cast<int>(outgoing)
+        );
+
+        sendSerialByteToJava(emulator, outgoing);
+        emulator->externalSerialStartSent = true;
+    }
+
+    uint8_t incoming = 0;
+    bool hasIncoming = false;
+
+    {
+        std::lock_guard<std::mutex> lock(
+            emulator->serialMutex
+        );
+
+        if (!emulator->incomingSerialBytes.empty()) {
+            incoming =
+                emulator->incomingSerialBytes.front();
+
+            emulator->incomingSerialBytes.pop_front();
+            hasIncoming = true;
+        }
+    }
+
+    if (!hasIncoming) {
+        return;
+    }
+
+    // API SameBoy prévue pour un esclave en horloge externe.
+    for (int bit = 7; bit >= 0; --bit) {
+        const bool value =
+            ((incoming >> bit) & 1) != 0;
+
+        GB_serial_set_data_bit(
+            emulator->gb,
+            value
+        );
+    }
+
+    emulator->serialByteCount.fetch_add(1);
 }
 
 void receiveAudio(
@@ -166,10 +340,8 @@ bool initializeAfterBoot(GB_gameboy_t* gb) {
     registers->sp = 0xFFFE;
     registers->pc = 0x0100;
 
-    // Désactiver la zone BIOS.
     GB_write_memory(gb, 0xFF50, 0x01);
 
-    // État vidéo initial.
     GB_write_memory(gb, 0xFF40, 0x91);
     GB_write_memory(gb, 0xFF41, 0x00);
     GB_write_memory(gb, 0xFF42, 0x00);
@@ -181,11 +353,9 @@ bool initializeAfterBoot(GB_gameboy_t* gb) {
     GB_write_memory(gb, 0xFF4A, 0x00);
     GB_write_memory(gb, 0xFF4B, 0x00);
 
-    // Banques mémoire Game Boy Color.
     GB_write_memory(gb, 0xFF4F, 0x00);
     GB_write_memory(gb, 0xFF70, 0x01);
 
-    // Interruptions désactivées au départ.
     GB_write_memory(gb, 0xFFFF, 0x00);
 
     return true;
@@ -197,10 +367,40 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeCreate(
-    JNIEnv*,
-    jobject
+    JNIEnv* env,
+    jobject owner
 ) {
     auto* emulator = new Emulator();
+
+    if (env->GetJavaVM(&emulator->javaVm) != JNI_OK) {
+        delete emulator;
+        return 0;
+    }
+
+    emulator->javaOwner = env->NewGlobalRef(owner);
+
+    if (emulator->javaOwner == nullptr) {
+        delete emulator;
+        return 0;
+    }
+
+    jclass ownerClass = env->GetObjectClass(owner);
+
+    if (ownerClass != nullptr) {
+        emulator->serialByteMethod = env->GetMethodID(
+            ownerClass,
+            "onNativeSerialByte",
+            "(I)V"
+        );
+
+        env->DeleteLocalRef(ownerClass);
+    }
+
+    if (emulator->serialByteMethod == nullptr) {
+        env->DeleteGlobalRef(emulator->javaOwner);
+        delete emulator;
+        return 0;
+    }
 
     emulator->gb = GB_init(
         GB_alloc(),
@@ -208,6 +408,7 @@ Java_com_fiifiitron_NativeEmulator_nativeCreate(
     );
 
     if (emulator->gb == nullptr) {
+        env->DeleteGlobalRef(emulator->javaOwner);
         delete emulator;
         return 0;
     }
@@ -217,10 +418,14 @@ Java_com_fiifiitron_NativeEmulator_nativeCreate(
         emulator
     );
 
-    // Activation de l'observation passive du bus série.
     GB_set_serial_transfer_bit_start_callback(
         emulator->gb,
         observeSerialBit
+    );
+
+    GB_set_serial_transfer_bit_end_callback(
+        emulator->gb,
+        receiveSerialBit
     );
 
     GB_set_rgb_encode_callback(
@@ -256,7 +461,7 @@ Java_com_fiifiitron_NativeEmulator_nativeCreate(
 
 JNIEXPORT void JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeDestroy(
-    JNIEnv*,
+    JNIEnv* env,
     jobject,
     jlong handle
 ) {
@@ -276,6 +481,13 @@ Java_com_fiifiitron_NativeEmulator_nativeDestroy(
             GB_dealloc(emulator->gb);
             emulator->gb = nullptr;
         }
+    }
+
+    emulator->serialCondition.notify_all();
+
+    if (emulator->javaOwner != nullptr) {
+        env->DeleteGlobalRef(emulator->javaOwner);
+        emulator->javaOwner = nullptr;
     }
 
     delete emulator;
@@ -322,8 +534,20 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
             emulator->serialTransferCount.store(0);
             emulator->serialByteCount.store(0);
             emulator->serialLastByte.store(0);
+
             emulator->serialBitCount = 0;
             emulator->serialCurrentByte = 0;
+            emulator->incomingSerialBit = 0;
+            emulator->incomingSerialByte = 0xFF;
+            emulator->externalSerialStartSent = false;
+
+            {
+                std::lock_guard<std::mutex> serialLock(
+                    emulator->serialMutex
+                );
+
+                emulator->incomingSerialBytes.clear();
+            }
 
             {
                 std::lock_guard<std::mutex> audioLock(
@@ -559,6 +783,8 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
             return nullptr;
         }
 
+        processExternalSerial(emulator);
+
         GB_run_frame(emulator->gb);
 
         for (size_t i = 0; i < frame.size(); i++) {
@@ -734,6 +960,39 @@ Java_com_fiifiitron_NativeEmulator_nativeGetHeight(
     jobject
 ) {
     return SCREEN_HEIGHT;
+}
+
+// Ajoute un octet reçu du téléphone distant dans la file native.
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeQueueSerialByte(
+    JNIEnv*,
+    jobject,
+    jlong handle,
+    jint value
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr || value < 0 || value > 255) {
+        return JNI_FALSE;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(
+            emulator->serialMutex
+        );
+
+        if (emulator->incomingSerialBytes.size() >= 64) {
+            emulator->incomingSerialBytes.pop_front();
+        }
+
+        emulator->incomingSerialBytes.push_back(
+            static_cast<uint8_t>(value)
+        );
+    }
+
+    emulator->serialCondition.notify_all();
+
+    return JNI_TRUE;
 }
 
 // Diagnostics série accessibles depuis Kotlin.
