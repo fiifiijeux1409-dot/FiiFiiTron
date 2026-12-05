@@ -1,28 +1,33 @@
 package com.fiifiitron
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.net.Uri
+import android.os.Build
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -48,16 +53,13 @@ fun ClassicGameScreen(
         SaveStorage(context)
     }
 
+    // Surface vidéo Android dédiée.
+    val gameSurfaceView = remember(context) {
+        GameFrameSurfaceView(context)
+    }
+
     var folderReady by remember {
         mutableStateOf(saveStorage.hasSelectedDirectory())
-    }
-
-    var frameImage by remember {
-        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    }
-
-    var frameVersion by remember {
-        mutableStateOf(0)
     }
 
     var errorMessage by remember {
@@ -114,8 +116,6 @@ fun ClassicGameScreen(
         val sessionEmulator = NativeEmulator()
 
         errorMessage = null
-        frameImage = null
-        frameVersion = 0
         activeEmulator = null
         onEmulatorReady(null)
 
@@ -149,10 +149,12 @@ fun ClassicGameScreen(
                 return@LaunchedEffect
             }
 
+            // Recherche d'une sauvegarde existante.
             val savedData = withContext(Dispatchers.IO) {
                 saveStorage.readSave(gameName, romData)
             }
 
+            // Restauration des données de cartouche et du RTC.
             if (savedData != null) {
                 val restored = withContext(Dispatchers.Default) {
                     sessionEmulator.loadBattery(savedData)
@@ -215,19 +217,7 @@ fun ClassicGameScreen(
 
             audioTrack = track
             track.play()
-                        // Un seul Bitmap réutilisé pendant toute la partie.
-            val outputBitmap = withContext(Dispatchers.Default) {
-                Bitmap.createBitmap(
-                    160,
-                    144,
-                    Bitmap.Config.ARGB_8888
-                )
-            }
-
-            frameImage = outputBitmap.asImageBitmap()
-
-            // Le son cadence déjà le jeu à environ 60 images/s.
-            // On ne rajoute donc pas d'attente VSync ici.
+                        // Boucle de jeu : moteur, audio et affichage vidéo.
             while (coroutineContext.isActive) {
 
                 val pixels = withContext(Dispatchers.Default) {
@@ -243,6 +233,11 @@ fun ClassicGameScreen(
                         )
                     }
 
+                    // Dessin direct sur la surface vidéo.
+                    if (result != null) {
+                        gameSurfaceView.render(result)
+                    }
+
                     result
                 }
 
@@ -256,19 +251,6 @@ fun ClassicGameScreen(
                         "TAILLE IMAGE INVALIDE : ${pixels.size} PIXELS"
                     break
                 }
-
-                outputBitmap.setPixels(
-                    pixels,
-                    0,
-                    160,
-                    0,
-                    0,
-                    160,
-                    144
-                )
-
-                // Actualise l'image sans recréer le composant Image.
-                frameVersion++
 
                 // Sauvegarde automatique toutes les deux minutes.
                 val now = System.currentTimeMillis()
@@ -287,6 +269,7 @@ fun ClassicGameScreen(
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
 
         } finally {
+            // Sauvegarde finale.
             try {
                 withContext(NonCancellable) {
                     val batteryData = withContext(Dispatchers.Default) {
@@ -348,21 +331,6 @@ fun ClassicGameScreen(
                     )
                 }
 
-                frameImage != null -> {
-                    Image(
-                        bitmap = frameImage!!,
-                        contentDescription = "Image du jeu",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(160f / 144f)
-                            .drawWithContent {
-                                val currentVersion = frameVersion
-                                drawContent()
-                            },
-                        contentScale = ContentScale.Fit
-                    )
-                }
-
                 errorMessage != null -> {
                     Text(
                         text = errorMessage!!,
@@ -373,11 +341,13 @@ fun ClassicGameScreen(
                 }
 
                 else -> {
-                    Text(
-                        "CHARGEMENT...",
-                        color = GameGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                    AndroidView(
+                        factory = {
+                            gameSurfaceView
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(160f / 144f)
                     )
                 }
             }
@@ -385,12 +355,137 @@ fun ClassicGameScreen(
 
         if (errorMessage != null) {
             Spacer(Modifier.height(6.dp))
+
             Text(
                 text = errorMessage!!,
                 color = Color.Red,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+/**
+ * Surface vidéo indépendante de Compose.
+ * La fréquence demandée correspond à celle
+ * de la Game Boy : environ 59,73 images/seconde.
+ */
+private class GameFrameSurfaceView(
+    context: Context
+) : SurfaceView(context), SurfaceHolder.Callback {
+
+    companion object {
+        private const val WIDTH = 160
+        private const val HEIGHT = 144
+        private const val GAMEBOY_FPS = 59.7275f
+    }
+
+    private val frameBitmap = Bitmap.createBitmap(
+        WIDTH,
+        HEIGHT,
+        Bitmap.Config.ARGB_8888
+    )
+
+    private val paint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+    }
+
+    private val destination = RectF()
+
+    init {
+        holder.addCallback(this)
+        holder.setFormat(android.graphics.PixelFormat.OPAQUE)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                holder.surface.setFrameRate(
+                    GAMEBOY_FPS,
+                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun surfaceChanged(
+        holder: SurfaceHolder,
+        format: Int,
+        width: Int,
+        height: Int
+    ) {
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+    }
+
+    @Synchronized
+    fun render(pixels: IntArray) {
+        if (pixels.size != WIDTH * HEIGHT) {
+            return
+        }
+
+        if (!holder.surface.isValid) {
+            return
+        }
+
+        var canvas: Canvas? = null
+
+        try {
+            frameBitmap.setPixels(
+                pixels,
+                0,
+                WIDTH,
+                0,
+                0,
+                WIDTH,
+                HEIGHT
+            )
+
+            canvas = holder.lockCanvas()
+
+            if (canvas != null) {
+                canvas.drawColor(android.graphics.Color.BLACK)
+
+                val scale = minOf(
+                    canvas.width.toFloat() / WIDTH,
+                    canvas.height.toFloat() / HEIGHT
+                )
+
+                val drawWidth = WIDTH * scale
+                val drawHeight = HEIGHT * scale
+
+                val left = (canvas.width - drawWidth) / 2f
+                val top = (canvas.height - drawHeight) / 2f
+
+                destination.set(
+                    left,
+                    top,
+                    left + drawWidth,
+                    top + drawHeight
+                )
+
+                canvas.drawBitmap(
+                    frameBitmap,
+                    null,
+                    destination,
+                    paint
+                )
+            }
+
+        } catch (_: Exception) {
+            // Une surface momentanément indisponible
+            // ne doit pas arrêter l'émulateur.
+        } finally {
+            if (canvas != null) {
+                try {
+                    holder.unlockCanvasAndPost(canvas)
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 }
