@@ -1,6 +1,8 @@
 package com.fiifiitron
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -73,25 +75,35 @@ class LinkSoloSession(
                 return false
             }
 
-            // Même dossier et même nom de sauvegarde
-            // que ceux utilisés par le mode CLASSIQUE.
+            // Restauration de la sauvegarde habituelle du joueur 1.
             val saved1 = withContext(Dispatchers.IO) {
                 saveStorage.readSave(player1Name, player1Rom)
             }
 
             if (saved1 != null) {
-                withContext(Dispatchers.Default) {
+                val restored = withContext(Dispatchers.Default) {
                     player1.loadBattery(saved1)
+                }
+
+                if (!restored) {
+                    close()
+                    return false
                 }
             }
 
+            // Restauration de la sauvegarde habituelle du joueur 2.
             val saved2 = withContext(Dispatchers.IO) {
                 saveStorage.readSave(player2Name, player2Rom)
             }
 
             if (saved2 != null) {
-                withContext(Dispatchers.Default) {
+                val restored = withContext(Dispatchers.Default) {
                     player2.loadBattery(saved2)
+                }
+
+                if (!restored) {
+                    close()
+                    return false
                 }
             }
 
@@ -112,9 +124,12 @@ class LinkSoloSession(
             false
         }
     }
-        /**
-     * Fait avancer les deux Game Boy.
-     * Même le joueur non affiché continue de fonctionner.
+
+    /**
+     * Fait avancer les deux Game Boy EN PARALLÈLE.
+     *
+     * Cela permet à chaque moteur de traiter les échanges
+     * série pendant que l'autre console avance également.
      */
     suspend fun runBothFrames(): Pair<IntArray, IntArray> {
         check(initialized) {
@@ -122,17 +137,29 @@ class LinkSoloSession(
         }
 
         return withContext(Dispatchers.Default) {
-            val frame1 = player1.runFrame()
-                ?: throw IllegalStateException("IMAGE JOUEUR 1 INDISPONIBLE")
+            coroutineScope {
+                val frame1 = async {
+                    player1.runFrame()
+                        ?: throw IllegalStateException(
+                            "IMAGE JOUEUR 1 INDISPONIBLE"
+                        )
+                }
 
-            val frame2 = player2.runFrame()
-                ?: throw IllegalStateException("IMAGE JOUEUR 2 INDISPONIBLE")
+                val frame2 = async {
+                    player2.runFrame()
+                        ?: throw IllegalStateException(
+                            "IMAGE JOUEUR 2 INDISPONIBLE"
+                        )
+                }
 
-            Pair(frame1, frame2)
+                Pair(
+                    frame1.await(),
+                    frame2.await()
+                )
+            }
         }
     }
-
-    /**
+        /**
      * Change uniquement l'écran affiché.
      * Les deux moteurs continuent de tourner.
      */
