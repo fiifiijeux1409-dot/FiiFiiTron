@@ -1,3 +1,4 @@
+
 package com.fiifiitron
 
 import android.graphics.Bitmap
@@ -56,6 +57,10 @@ fun ClassicGameScreen(
         mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     }
 
+    var frameVersion by remember {
+        mutableStateOf(0)
+    }
+
     var errorMessage by remember {
         mutableStateOf<String?>(null)
     }
@@ -111,6 +116,7 @@ fun ClassicGameScreen(
 
         errorMessage = null
         frameImage = null
+        frameVersion = 0
         activeEmulator = null
         onEmulatorReady(null)
 
@@ -213,6 +219,18 @@ fun ClassicGameScreen(
             audioTrack = track
             track.play()
 
+            // Un seul Bitmap réutilisé pendant toute la partie.
+            // Cela évite de recréer une image mémoire à chaque frame.
+            val outputBitmap = withContext(Dispatchers.Default) {
+                Bitmap.createBitmap(
+                    160,
+                    144,
+                    Bitmap.Config.ARGB_8888
+                )
+            }
+
+            frameImage = outputBitmap.asImageBitmap()
+
             while (coroutineContext.isActive) {
                 val pixels = withContext(Dispatchers.Default) {
                     val result = sessionEmulator.runFrame()
@@ -241,16 +259,19 @@ fun ClassicGameScreen(
                     break
                 }
 
-                val bitmap = withContext(Dispatchers.Default) {
-                    Bitmap.createBitmap(
-                        pixels,
-                        160,
-                        144,
-                        Bitmap.Config.ARGB_8888
-                    ).asImageBitmap()
-                }
+                // Met à jour le Bitmap existant au lieu d'en allouer un nouveau.
+                outputBitmap.setPixels(
+                    pixels,
+                    0,
+                    160,
+                    0,
+                    0,
+                    160,
+                    144
+                )
 
-                frameImage = bitmap
+                // Force Compose à redessiner l'image réutilisée.
+                frameVersion++
 
                 // Sauvegarde automatique toutes les deux minutes.
                 val now = System.currentTimeMillis()
@@ -334,14 +355,16 @@ fun ClassicGameScreen(
                 }
 
                 frameImage != null -> {
-                    Image(
-                        bitmap = frameImage!!,
-                        contentDescription = "Image du jeu",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(160f / 144f),
-                        contentScale = ContentScale.Fit
-                    )
+                    key(frameVersion) {
+                        Image(
+                            bitmap = frameImage!!,
+                            contentDescription = "Image du jeu",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(160f / 144f),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
 
                 errorMessage != null -> {
