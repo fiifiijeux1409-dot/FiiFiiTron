@@ -1,3 +1,4 @@
+
 package com.fiifiitron
 
 import android.content.Context
@@ -79,13 +80,10 @@ fun LinkSoloGameScreen(
         mutableStateOf(false)
     }
 
-    // Référence partagée avec l'interface pour synchroniser
-    // le joueur sélectionné avec le moteur Link Solo.
     var activeSession by remember {
         mutableStateOf<LinkSoloSession?>(null)
     }
 
-    // Chaque changement de joueur est transmis au moteur.
     LaunchedEffect(activeSession, selectedPlayer) {
         activeSession?.selectPlayer(selectedPlayer)
     }
@@ -98,27 +96,32 @@ fun LinkSoloGameScreen(
             val saved = saveStorage.setSelectedDirectory(uri)
 
             if (saved) {
+                folderReady = true
+
                 Toast.makeText(
                     context,
                     "DOSSIER DE SAUVEGARDE ENREGISTRÉ",
                     Toast.LENGTH_LONG
                 ).show()
             } else {
+                folderReady = false
+
                 Toast.makeText(
                     context,
-                    "IMPOSSIBLE D'ACCÉDER AU DOSSIER",
+                    "IMPOSSIBLE D'ACCÉDER AU DOSSIER. RÉESSAIE.",
                     Toast.LENGTH_LONG
                 ).show()
             }
         } else {
+            // Annulation : ne surtout pas démarrer sans sauvegardes.
+            folderReady = false
+
             Toast.makeText(
                 context,
-                "DOSSIER NON SÉLECTIONNÉ : SAUVEGARDES INACTIVES",
+                "DOSSIER NON SÉLECTIONNÉ : LINK SOLO EN ATTENTE",
                 Toast.LENGTH_LONG
             ).show()
         }
-
-        folderReady = true
     }
 
     LaunchedEffect(Unit) {
@@ -167,7 +170,6 @@ fun LinkSoloGameScreen(
                 return@LaunchedEffect
             }
 
-            // Le joueur 1 est sélectionné au démarrage.
             session.selectPlayer(0)
             activeSession = session
             sessionReady = true
@@ -350,10 +352,15 @@ fun LinkSoloGameScreen(
             when {
                 !folderReady -> {
                     Text(
-                        "CHOISIS TON DOSSIER DE SAUVEGARDE...",
+                        text = "CHOISIR LE DOSSIER DE SAUVEGARDE\nAPPUYER ICI POUR RÉESSAYER",
                         color = LinkSoloGreen,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                folderPicker.launch(null)
+                            }
+                            .padding(16.dp)
                     )
                 }
 
@@ -411,6 +418,7 @@ fun LinkSoloGameScreen(
         )
     }
 }
+
 @Composable
 private fun PlayerSelector(
     label: String,
