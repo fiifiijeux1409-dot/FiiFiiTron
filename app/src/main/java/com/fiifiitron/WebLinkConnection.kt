@@ -6,6 +6,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -15,7 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Premier téléphone : joueur 1, en attente.
  * Deuxième téléphone : joueur 2.
- * La partie est connectée lorsque les deux sont présents.
+ *
+ * Transporte les messages texte de contrôle et les paquets
+ * binaires destinés au futur transfert série SameBoy.
  */
 class WebLinkConnection(
     private val listener: Listener
@@ -24,6 +27,7 @@ class WebLinkConnection(
     interface Listener {
         fun onStatusChanged(status: Status, message: String)
         fun onMessageReceived(message: String)
+        fun onBinaryMessageReceived(message: ByteArray) {}
         fun onRoomCreated(code: String) {}
         fun onPlayerAssigned(player: Int) {}
     }
@@ -249,6 +253,26 @@ class WebLinkConnection(
                     )
                 }
 
+                /**
+                 * Réception des paquets binaires envoyés
+                 * par le téléphone distant.
+                 */
+                override fun onMessage(
+                    webSocket: WebSocket,
+                    bytes: ByteString
+                ) {
+                    if (closed.get()) return
+
+                    try {
+                        listener.onBinaryMessageReceived(
+                            bytes.toByteArray()
+                        )
+                    } catch (_: Exception) {
+                        // Une erreur de traitement ne doit pas
+                        // faire tomber la connexion WebSocket.
+                    }
+                }
+
                 override fun onFailure(
                     webSocket: WebSocket,
                     throwable: Throwable,
@@ -333,11 +357,32 @@ class WebLinkConnection(
         }
     }
 
+    /**
+     * Envoie un message texte de contrôle.
+     */
     fun sendMessage(message: String): Boolean {
         if (closed.get()) return false
 
         return try {
             webSocket?.send(message) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Envoie un paquet binaire au téléphone distant.
+     *
+     * Le Worker Cloudflare relaie les trames binaires
+     * sans les modifier.
+     */
+    fun sendBinaryMessage(message: ByteArray): Boolean {
+        if (closed.get() || message.isEmpty()) return false
+
+        return try {
+            webSocket?.send(
+                ByteString.of(*message)
+            ) == true
         } catch (_: Exception) {
             false
         }
