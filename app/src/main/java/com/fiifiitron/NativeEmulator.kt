@@ -1,3 +1,4 @@
+
 package com.fiifiitron
 
 class NativeEmulator {
@@ -127,6 +128,46 @@ class NativeEmulator {
 
     fun getHeight(): Int = nativeGetHeight()
 
+    /**
+     * Nombre de transferts série détectés.
+     */
+    fun getSerialTransferCount(): Int {
+        if (!isCreated) return 0
+
+        return try {
+            nativeGetSerialTransferCount(nativeHandle)
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Nombre d'octets série complets détectés.
+     */
+    fun getSerialByteCount(): Int {
+        if (!isCreated) return 0
+
+        return try {
+            nativeGetSerialByteCount(nativeHandle)
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Dernier octet série observé.
+     * Renvoie -1 si indisponible.
+     */
+    fun getLastSerialByte(): Int {
+        if (!isCreated) return -1
+
+        return try {
+            nativeGetLastSerialByte(nativeHandle)
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
     fun close() {
         if (nativeHandle == 0L) return
 
@@ -178,4 +219,16 @@ class NativeEmulator {
     private external fun nativeGetWidth(): Int
 
     private external fun nativeGetHeight(): Int
+
+    private external fun nativeGetSerialTransferCount(
+        handle: Long
+    ): Int
+
+    private external fun nativeGetSerialByteCount(
+        handle: Long
+    ): Int
+
+    private external fun nativeGetLastSerialByte(
+        handle: Long
+    ): Int
 }
