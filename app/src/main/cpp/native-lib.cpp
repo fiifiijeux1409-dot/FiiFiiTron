@@ -1,4 +1,3 @@
-
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
@@ -19,6 +18,7 @@ constexpr int SCREEN_WIDTH = 160;
 constexpr int SCREEN_HEIGHT = 144;
 constexpr int AUDIO_SAMPLE_RATE = 48000;
 constexpr int AUDIO_BUFFER_FRAMES = 16384;
+constexpr int AUDIO_MIN_READ_FRAMES = 804;
 
 struct Emulator {
     GB_gameboy_t* gb = nullptr;
@@ -799,7 +799,6 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
 
     return result;
 }
-
 JNIEXPORT jint JNICALL
 Java_com_fiifiitron_NativeEmulator_nativeGetLastFrameError(
     JNIEnv*,
@@ -872,23 +871,28 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         return nullptr;
     }
 
-    const jsize sampleCount =
-        static_cast<jsize>(
-            std::min(
-                requestedFrames,
-                AUDIO_BUFFER_FRAMES
-            ) * 2
-        );
+    // Une image Game Boy produit environ 804 frames audio
+    // à 48 kHz. On lit au minimum cette quantité si elle
+    // est disponible, sans fabriquer de silence artificiel.
+    const int framesToRequest = std::min(
+        std::max(
+            requestedFrames,
+            AUDIO_MIN_READ_FRAMES
+        ),
+        AUDIO_BUFFER_FRAMES
+    );
 
     std::array<jshort, AUDIO_BUFFER_FRAMES * 2> output{};
+
+    int framesToRead = 0;
 
     {
         std::lock_guard<std::mutex> lock(
             emulator->audioMutex
         );
 
-        const int framesToRead = std::min(
-            static_cast<int>(sampleCount / 2),
+        framesToRead = std::min(
+            framesToRequest,
             static_cast<int>(emulator->audioFrameCount)
         );
 
@@ -910,6 +914,11 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         }
     }
 
+    // Retourne uniquement les échantillons réellement lus.
+    // Aucun remplissage avec des zéros.
+    const jsize sampleCount =
+        static_cast<jsize>(framesToRead * 2);
+
     jshortArray result =
         env->NewShortArray(sampleCount);
 
@@ -917,12 +926,14 @@ Java_com_fiifiitron_NativeEmulator_nativeReadAudio(
         return nullptr;
     }
 
-    env->SetShortArrayRegion(
-        result,
-        0,
-        sampleCount,
-        output.data()
-    );
+    if (sampleCount > 0) {
+        env->SetShortArrayRegion(
+            result,
+            0,
+            sampleCount,
+            output.data()
+        );
+    }
 
     return result;
 }
