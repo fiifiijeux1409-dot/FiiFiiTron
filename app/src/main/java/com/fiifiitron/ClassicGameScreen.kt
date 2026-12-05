@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -219,8 +220,7 @@ fun ClassicGameScreen(
             audioTrack = track
             track.play()
 
-            // Un seul Bitmap réutilisé pendant toute la partie.
-            // Cela évite de recréer une image mémoire à chaque frame.
+            // Un seul Bitmap pour toute la partie.
             val outputBitmap = withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(
                     160,
@@ -232,6 +232,10 @@ fun ClassicGameScreen(
             frameImage = outputBitmap.asImageBitmap()
 
             while (coroutineContext.isActive) {
+
+                // Synchronisation au début de chaque image.
+                withFrameNanos { }
+
                 val pixels = withContext(Dispatchers.Default) {
                     val result = sessionEmulator.runFrame()
                     val audio = sessionEmulator.readAudio(800)
@@ -259,7 +263,7 @@ fun ClassicGameScreen(
                     break
                 }
 
-                // Met à jour le Bitmap existant au lieu d'en allouer un nouveau.
+                // Mise à jour du Bitmap existant.
                 outputBitmap.setPixels(
                     pixels,
                     0,
@@ -270,7 +274,7 @@ fun ClassicGameScreen(
                     144
                 )
 
-                // Force Compose à redessiner l'image réutilisée.
+                // Invalidation du dessin sans recréer Image.
                 frameVersion++
 
                 // Sauvegarde automatique toutes les deux minutes.
@@ -280,8 +284,6 @@ fun ClassicGameScreen(
                     saveCurrentGame()
                     lastSaveTime = System.currentTimeMillis()
                 }
-
-                withFrameNanos { }
             }
 
         } catch (exception: CancellationException) {
@@ -292,7 +294,7 @@ fun ClassicGameScreen(
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
 
         } finally {
-            // Sauvegarde finale, même si l'écran de jeu est fermé.
+            // Sauvegarde finale.
             try {
                 withContext(NonCancellable) {
                     val batteryData = withContext(Dispatchers.Default) {
@@ -355,16 +357,20 @@ fun ClassicGameScreen(
                 }
 
                 frameImage != null -> {
-                    key(frameVersion) {
-                        Image(
-                            bitmap = frameImage!!,
-                            contentDescription = "Image du jeu",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(160f / 144f),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
+                    Image(
+                        bitmap = frameImage!!,
+                        contentDescription = "Image du jeu",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(160f / 144f)
+                            .drawWithContent {
+                                // Cette lecture déclenche uniquement
+                                // un nouveau dessin, pas une recomposition.
+                                val currentVersion = frameVersion
+                                drawContent()
+                            },
+                        contentScale = ContentScale.Fit
+                    )
                 }
 
                 errorMessage != null -> {
