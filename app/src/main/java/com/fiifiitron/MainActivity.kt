@@ -110,6 +110,26 @@ fun FiiFiiTronApp() {
         mutableStateOf<NativeEmulator?>(null)
     }
 
+    var linkSoloPlayer1Name by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var linkSoloPlayer1Rom by remember {
+        mutableStateOf<ByteArray?>(null)
+    }
+
+    var linkSoloPlayer2Name by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var linkSoloPlayer2Rom by remember {
+        mutableStateOf<ByteArray?>(null)
+    }
+
+    var linkSoloSession by remember {
+        mutableStateOf<LinkSoloSession?>(null)
+    }
+
     val coroutineScope = rememberCoroutineScope()
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -191,6 +211,35 @@ fun FiiFiiTronApp() {
                     "Impossible de lire cette cartouche.",
                     Toast.LENGTH_LONG
                 ).show()
+            } else if (activeMode == "LINK SOLO") {
+                if (linkSoloPlayer1Rom == null) {
+                    linkSoloPlayer1Name = cartridge.name
+                    linkSoloPlayer1Rom = rom
+
+                    Toast.makeText(
+                        context,
+                        "JOUEUR 1 : ${cartridge.name}. CHOISIS LA CARTOUCHE DU JOUEUR 2.",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                } else if (linkSoloPlayer2Rom == null) {
+                    if (linkSoloPlayer1Rom!!.contentEquals(rom)) {
+                        Toast.makeText(
+                            context,
+                            "CHOISIS DEUX CARTOUCHES DIFFÉRENTES POUR ÉVITER UN CONFLIT DE SAUVEGARDE.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        linkSoloPlayer2Name = cartridge.name
+                        linkSoloPlayer2Rom = rom
+
+                        Toast.makeText(
+                            context,
+                            "JOUEUR 2 : ${cartridge.name}. DÉMARRAGE DU LINK SOLO...",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             } else {
                 playingGameName = cartridge.name
                 playingRom = rom
@@ -211,6 +260,13 @@ fun FiiFiiTronApp() {
     }
 
     fun goBack() {
+        if (activeMode == "LINK SOLO" && linkSoloPlayer2Rom == null) {
+            linkSoloPlayer1Name = null
+            linkSoloPlayer1Rom = null
+            linkSoloPlayer2Name = null
+            linkSoloPlayer2Rom = null
+        }
+
         activeMode = null
     }
 
@@ -263,6 +319,14 @@ fun FiiFiiTronApp() {
                         playingGameName = playingGameName,
                         gameEmulator = gameEmulator,
                         onEmulatorReady = { gameEmulator = it },
+                        linkSoloPlayer1Name = linkSoloPlayer1Name,
+                        linkSoloPlayer1Rom = linkSoloPlayer1Rom,
+                        linkSoloPlayer2Name = linkSoloPlayer2Name,
+                        linkSoloPlayer2Rom = linkSoloPlayer2Rom,
+                        linkSoloSession = linkSoloSession,
+                        onLinkSoloSessionReady = {
+                            linkSoloSession = it
+                        },
                         onChooseMode = { mode ->
                             selectedMenu = when (mode) {
                                 "CLASSIQUE" -> 0
@@ -272,7 +336,15 @@ fun FiiFiiTronApp() {
                             activeMode = mode
                         },
                         onExitGame = {
-                            playingRom = null
+                            if (playingRom != null) {
+                                playingRom = null
+                            } else {
+                                linkSoloPlayer1Name = null
+                                linkSoloPlayer1Rom = null
+                                linkSoloPlayer2Name = null
+                                linkSoloPlayer2Rom = null
+                                linkSoloSession = null
+                            }
                         },
                         onImport = {
                             importCartridge()
@@ -293,7 +365,11 @@ fun FiiFiiTronApp() {
                             moveSelection(1)
                         },
                         onValidate = {
-                            if (playingRom == null) {
+                            if (
+                                playingRom == null &&
+                                linkSoloPlayer2Rom == null &&
+                                activeMode != "GAME LINK"
+                            ) {
                                 validateSelection()
                             }
                         },
@@ -302,6 +378,13 @@ fun FiiFiiTronApp() {
                         },
                         onHome = {
                             if (playingRom == null) {
+                                if (activeMode == "LINK SOLO") {
+                                    linkSoloPlayer1Name = null
+                                    linkSoloPlayer1Rom = null
+                                    linkSoloPlayer2Name = null
+                                    linkSoloPlayer2Rom = null
+                                    linkSoloSession = null
+                                }
                                 activeMode = null
                             }
                         }
@@ -322,6 +405,12 @@ private fun ConsoleShell(
     playingGameName: String,
     gameEmulator: NativeEmulator?,
     onEmulatorReady: (NativeEmulator?) -> Unit,
+    linkSoloPlayer1Name: String?,
+    linkSoloPlayer1Rom: ByteArray?,
+    linkSoloPlayer2Name: String?,
+    linkSoloPlayer2Rom: ByteArray?,
+    linkSoloSession: LinkSoloSession?,
+    onLinkSoloSessionReady: (LinkSoloSession?) -> Unit,
     onChooseMode: (String) -> Unit,
     onExitGame: () -> Unit,
     onImport: () -> Unit,
@@ -399,6 +488,12 @@ private fun ConsoleShell(
                     playingGameName = playingGameName,
                     gameEmulator = gameEmulator,
                     onEmulatorReady = onEmulatorReady,
+                    linkSoloPlayer1Name = linkSoloPlayer1Name,
+                    linkSoloPlayer1Rom = linkSoloPlayer1Rom,
+                    linkSoloPlayer2Name = linkSoloPlayer2Name,
+                    linkSoloPlayer2Rom = linkSoloPlayer2Rom,
+                    linkSoloSession = linkSoloSession,
+                    onLinkSoloSessionReady = onLinkSoloSessionReady,
                     onExitGame = onExitGame,
                     onImport = onImport,
                     onPlay = onPlay,
@@ -426,8 +521,14 @@ private fun ConsoleShell(
                         onDown = onDown,
                         onLeft = onPrevious,
                         onRight = onNext,
-                        onGameDirection = if (playingRom != null) { button, pressed ->
-                            gameEmulator?.setButton(button, pressed)
+                        onGameDirection = if (
+                            playingRom != null || linkSoloSession != null
+                        ) { button, pressed ->
+                            if (playingRom != null) {
+                                gameEmulator?.setButton(button, pressed)
+                            } else {
+                                linkSoloSession?.setButton(button, pressed)
+                            }
                         } else null
                     )
 
@@ -436,17 +537,33 @@ private fun ConsoleShell(
                     ) {
                         ActionKey(
                             "B",
-                            onBack,
-                            onGamePress = if (playingRom != null) { pressed ->
-                                gameEmulator?.setButton(5, pressed)
+                            if (playingRom != null || linkSoloSession != null) {
+                                {}
+                            } else {
+                                onBack
+                            },
+                            onGamePress = if (
+                                playingRom != null || linkSoloSession != null
+                            ) { pressed ->
+                                if (playingRom != null) {
+                                    gameEmulator?.setButton(5, pressed)
+                                } else {
+                                    linkSoloSession?.setButton(5, pressed)
+                                }
                             } else null
                         )
 
                         ActionKey(
                             "A",
                             onValidate,
-                            onGamePress = if (playingRom != null) { pressed ->
-                                gameEmulator?.setButton(4, pressed)
+                            onGamePress = if (
+                                playingRom != null || linkSoloSession != null
+                            ) { pressed ->
+                                if (playingRom != null) {
+                                    gameEmulator?.setButton(4, pressed)
+                                } else {
+                                    linkSoloSession?.setButton(4, pressed)
+                                }
                             } else null
                         )
                     }
@@ -460,23 +577,45 @@ private fun ConsoleShell(
                 ) {
                     SmallKey(
                         "SELECT",
-                        onImport,
-                        onGamePress = if (playingRom != null) { pressed ->
-                            gameEmulator?.setButton(6, pressed)
+                        if (playingRom != null || linkSoloSession != null) {
+                            {}
+                        } else {
+                            onImport
+                        },
+                        onGamePress = if (
+                            playingRom != null || linkSoloSession != null
+                        ) { pressed ->
+                            if (playingRom != null) {
+                                gameEmulator?.setButton(6, pressed)
+                            } else {
+                                linkSoloSession?.setButton(6, pressed)
+                            }
                         } else null
                     )
 
                     Spacer(Modifier.width(12.dp))
 
-                    HomeKey(if (playingRom != null) onExitGame else onHome)
+                    HomeKey(
+                        if (playingRom != null || linkSoloSession != null) {
+                            onExitGame
+                        } else {
+                            onHome
+                        }
+                    )
 
                     Spacer(Modifier.width(12.dp))
 
                     SmallKey(
                         "START",
                         onValidate,
-                        onGamePress = if (playingRom != null) { pressed ->
-                            gameEmulator?.setButton(7, pressed)
+                        onGamePress = if (
+                            playingRom != null || linkSoloSession != null
+                        ) { pressed ->
+                            if (playingRom != null) {
+                                gameEmulator?.setButton(7, pressed)
+                            } else {
+                                linkSoloSession?.setButton(7, pressed)
+                            }
                         } else null
                     )
                 }
@@ -505,6 +644,12 @@ private fun ScreenHousing(
     playingGameName: String,
     gameEmulator: NativeEmulator?,
     onEmulatorReady: (NativeEmulator?) -> Unit,
+    linkSoloPlayer1Name: String?,
+    linkSoloPlayer1Rom: ByteArray?,
+    linkSoloPlayer2Name: String?,
+    linkSoloPlayer2Rom: ByteArray?,
+    linkSoloSession: LinkSoloSession?,
+    onLinkSoloSessionReady: (LinkSoloSession?) -> Unit,
     onExitGame: () -> Unit,
     onImport: () -> Unit,
     onPlay: () -> Unit,
@@ -643,11 +788,41 @@ private fun ScreenHousing(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.sp
                 )
+            } else if (
+                activeMode == "LINK SOLO" &&
+                linkSoloPlayer1Rom != null &&
+                linkSoloPlayer1Name != null &&
+                linkSoloPlayer2Rom != null &&
+                linkSoloPlayer2Name != null
+            ) {
+                LinkSoloGameScreen(
+                    player1Name = linkSoloPlayer1Name,
+                    player1Rom = linkSoloPlayer1Rom,
+                    player2Name = linkSoloPlayer2Name,
+                    player2Rom = linkSoloPlayer2Rom,
+                    onExit = onExitGame,
+                    onSessionReady = onLinkSoloSessionReady
+                )
             } else if (activeMode == "GAME LINK") {
                 GameLinkSetupScreen(
                     onBack = onBack
                 )
             } else {
+                if (activeMode == "LINK SOLO") {
+                    Text(
+                        text = if (linkSoloPlayer1Rom == null) {
+                            "CHOISIS LA CARTOUCHE DU JOUEUR 1"
+                        } else {
+                            "JOUEUR 1 : ${linkSoloPlayer1Name ?: ""}  •  CHOISIS LA CARTOUCHE DU JOUEUR 2"
+                        },
+                        color = Cyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 CartridgeLibrary(
                     games = games,
                     selectedIndex = selectedCartridge,
@@ -661,7 +836,6 @@ private fun ScreenHousing(
         }
     }
 }
-
 @Composable
 private fun ModeButton(
     title: String,
@@ -687,7 +861,7 @@ private fun ModeButton(
     }
 
     val pressed by interactionSource.collectIsPressedAsState()
-        val pressScale by animateFloatAsState(
+    val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = tween(90),
         label = "menuPress"
@@ -783,11 +957,13 @@ private fun DPad(
         animationSpec = tween(85),
         label = "dpadVerticalPress"
     )
+
     val horizontalScale by animateFloatAsState(
         targetValue = if (upPressed || downPressed) 0.94f else 1f,
         animationSpec = tween(85),
         label = "dpadHorizontalPress"
     )
+
     val ringGlow by animateFloatAsState(
         targetValue = if (upPressed || downPressed) 1f else 0.72f,
         animationSpec = tween(100),
@@ -820,7 +996,9 @@ private fun DPad(
                             val pointerId = down.id
                             val activeDirections = mutableSetOf<Int>()
 
-                            fun updateDirections(position: androidx.compose.ui.geometry.Offset) {
+                            fun updateDirections(
+                                position: androidx.compose.ui.geometry.Offset
+                            ) {
                                 val centerX = size.width / 2f
                                 val centerY = size.height / 2f
                                 val threshold =
@@ -837,22 +1015,27 @@ private fun DPad(
                                 (activeDirections - nextDirections).forEach {
                                     gameDirectionCallback(it, false)
                                 }
+
                                 (nextDirections - activeDirections).forEach {
                                     gameDirectionCallback(it, true)
                                 }
+
                                 activeDirections.clear()
                                 activeDirections.addAll(nextDirections)
                             }
 
                             try {
                                 updateDirections(down.position)
+
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull {
                                         it.id == pointerId
                                     } ?: break
+
                                     updateDirections(change.position)
                                     change.consume()
+
                                     if (!change.pressed) break
                                 }
                             } finally {
