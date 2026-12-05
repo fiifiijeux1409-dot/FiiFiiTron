@@ -6,13 +6,13 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Session GAME LINK partagée dans toute l'application.
  *
  * L'ancien transport Wi-Fi est conservé.
- * Le transport Web prend maintenant en charge les messages
- * texte et binaires.
+ * Le transport Web prend en charge les messages texte et binaires.
  */
 object GameLinkSession {
 
@@ -75,7 +75,7 @@ object GameLinkSession {
     )
 
     // --------------------------------------------------
-    // NOUVELLE CONNEXION WEB
+    // CONNEXION WEB
     // --------------------------------------------------
 
     var webStatus by mutableStateOf(
@@ -97,11 +97,12 @@ object GameLinkSession {
     var webReceivedMessage by mutableStateOf("")
         private set
 
-    /**
-     * Dernier paquet binaire reçu depuis l'autre joueur.
-     */
     var webReceivedBinary by mutableStateOf<ByteArray?>(null)
         private set
+
+    // File d'attente pour ne perdre aucun paquet binaire.
+    private val webBinaryQueue =
+        ConcurrentLinkedQueue<ByteArray>()
 
     var isWebConnected by mutableStateOf(false)
         private set
@@ -112,9 +113,6 @@ object GameLinkSession {
     var isWebConnecting by mutableStateOf(false)
         private set
 
-    /**
-     * Connexion Web conservée pendant toute la navigation.
-     */
     val webConnection = WebLinkConnection(
         object : WebLinkConnection.Listener {
 
@@ -145,8 +143,12 @@ object GameLinkSession {
             }
 
             override fun onBinaryMessageReceived(message: ByteArray) {
+                val copy = message.copyOf()
+
+                webBinaryQueue.offer(copy)
+
                 mainHandler.post {
-                    webReceivedBinary = message.copyOf()
+                    webReceivedBinary = copy
                 }
             }
 
@@ -173,6 +175,7 @@ object GameLinkSession {
         webPlayerNumber = 0
         webReceivedMessage = ""
         webReceivedBinary = null
+        webBinaryQueue.clear()
 
         webConnection.createRoom()
     }
@@ -181,30 +184,30 @@ object GameLinkSession {
         webPlayerNumber = 0
         webReceivedMessage = ""
         webReceivedBinary = null
+        webBinaryQueue.clear()
 
         webConnection.joinRoom(code)
     }
 
-    /**
-     * Envoi d'un message texte.
-     */
     fun sendWebMessage(message: String) {
         webConnection.sendMessage(message)
     }
 
-    /**
-     * Envoi d'un paquet binaire vers l'autre joueur.
-     */
     fun sendWebBinaryMessage(message: ByteArray) {
         webConnection.sendBinaryMessage(message)
     }
 
     /**
-     * Permet de récupérer le dernier paquet puis de le consommer.
+     * Récupère le prochain paquet binaire reçu.
+     * Chaque paquet est consommé une seule fois.
      */
     fun consumeWebBinaryMessage(): ByteArray? {
-        val message = webReceivedBinary?.copyOf()
-        webReceivedBinary = null
+        val message = webBinaryQueue.poll()
+
+        if (webBinaryQueue.isEmpty()) {
+            webReceivedBinary = null
+        }
+
         return message
     }
 
@@ -212,10 +215,6 @@ object GameLinkSession {
     // DÉCONNEXION
     // --------------------------------------------------
 
-    /**
-     * À appeler uniquement lors d'une vraie déconnexion
-     * demandée par l'utilisateur.
-     */
     fun disconnect() {
         connection.close()
         webConnection.disconnect()
@@ -233,6 +232,8 @@ object GameLinkSession {
         webPlayerNumber = 0
         webReceivedMessage = ""
         webReceivedBinary = null
+        webBinaryQueue.clear()
+
         isWebConnected = false
         isWebWaiting = false
         isWebConnecting = false
