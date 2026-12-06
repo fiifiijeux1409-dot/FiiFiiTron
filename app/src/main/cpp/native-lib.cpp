@@ -203,8 +203,10 @@ void linkedVblankCallback(
 }
 
 /*
- * Réception série non bloquante pour les connexions
- * utilisant l'ancien mécanisme de transfert d'octets.
+ * Réception série pour Game Link Web.
+ *
+ * Attend l'arrivée de l'octet distant au début du transfert,
+ * puis transmet ses bits dans l'ordre MSB -> LSB.
  */
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
@@ -215,11 +217,19 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
     }
 
     if (emulator->incomingSerialBit == 0) {
-        std::lock_guard<std::mutex> lock(
+        std::unique_lock<std::mutex> lock(
             emulator->serialMutex
         );
 
-        if (!emulator->incomingSerialBytes.empty()) {
+        const bool received = emulator->serialCondition.wait_for(
+            lock,
+            std::chrono::seconds(5),
+            [emulator]() {
+                return !emulator->incomingSerialBytes.empty();
+            }
+        );
+
+        if (received) {
             emulator->incomingSerialByte =
                 emulator->incomingSerialBytes.front();
 
