@@ -50,20 +50,12 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Installe le récepteur des octets série envoyés
-     * par le moteur natif.
-     */
     fun setSerialByteListener(
         listener: ((Int) -> Unit)?
     ) {
         serialByteListener = listener
     }
 
-    /**
-     * Point d'entrée appelé par SameBoy via JNI
-     * lorsqu'un octet série doit être transmis.
-     */
     fun onNativeSerialByte(value: Int) {
         try {
             serialByteListener?.invoke(value and 0xFF)
@@ -72,10 +64,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Injecte dans SameBoy un octet reçu du téléphone distant.
-     * Cette fonction sera utilisée par le pont réseau série.
-     */
     fun receiveSerialByte(value: Int): Boolean {
         if (!isCreated) return false
 
@@ -89,10 +77,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Renvoie la taille du bloc de sauvegarde SameBoy.
-     * Ce bloc contient les données de cartouche et le RTC.
-     */
     fun getBatterySaveSize(): Int {
         if (!isCreated) return 0
 
@@ -103,9 +87,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Crée une sauvegarde complète de la cartouche.
-     */
     fun saveBattery(): ByteArray? {
         if (!isCreated) return null
 
@@ -116,9 +97,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Restaure les données de cartouche et le RTC.
-     */
     fun loadBattery(data: ByteArray): Boolean {
         if (!isCreated || data.isEmpty()) return false
 
@@ -155,6 +133,61 @@ class NativeEmulator {
         return frame
     }
 
+    /**
+     * Fait avancer les deux consoles dans le même moteur natif.
+     *
+     * Le tableau retourné contient :
+     * - les 160 x 144 pixels du joueur 1 ;
+     * - puis les 160 x 144 pixels du joueur 2.
+     *
+     * La synchronisation série réelle sera assurée
+     * par le moteur natif Link Solo.
+     */
+    fun runLinkedFrames(
+        other: NativeEmulator
+    ): Pair<IntArray, IntArray> {
+        if (!isCreated || !other.isCreated) {
+            throw IllegalStateException(
+                "LES DEUX HANDLES SAMEBOY DOIVENT ÊTRE CRÉÉS"
+            )
+        }
+
+        if (this === other || nativeHandle == other.nativeHandle) {
+            throw IllegalArgumentException(
+                "LES DEUX JOUEURS DOIVENT UTILISER DEUX CONSOLES DISTINCTES"
+            )
+        }
+
+        val combined = nativeRunLinkedFrames(
+            nativeHandle,
+            other.nativeHandle
+        ) ?: throw IllegalStateException(
+            "ERREUR : IMAGE LINK SOLO SYNCHRONISÉE INDISPONIBLE"
+        )
+
+        val frameSize = getWidth() * getHeight()
+        val expectedSize = frameSize * 2
+
+        if (combined.size != expectedSize) {
+            throw IllegalStateException(
+                "IMAGE LINK SOLO INVALIDE : " +
+                    "${combined.size} PIXELS AU LIEU DE $expectedSize"
+            )
+        }
+
+        val frame1 = combined.copyOfRange(
+            0,
+            frameSize
+        )
+
+        val frame2 = combined.copyOfRange(
+            frameSize,
+            expectedSize
+        )
+
+        return Pair(frame1, frame2)
+    }
+
     fun setButton(button: Int, pressed: Boolean) {
         if (!isCreated) return
         nativeSetButton(nativeHandle, button, pressed)
@@ -169,9 +202,6 @@ class NativeEmulator {
 
     fun getHeight(): Int = nativeGetHeight()
 
-    /**
-     * Nombre de transferts série détectés.
-     */
     fun getSerialTransferCount(): Int {
         if (!isCreated) return 0
 
@@ -182,9 +212,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Nombre d'octets série complets détectés.
-     */
     fun getSerialByteCount(): Int {
         if (!isCreated) return 0
 
@@ -195,10 +222,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Dernier octet série observé.
-     * Renvoie -1 si indisponible.
-     */
     fun getLastSerialByte(): Int {
         if (!isCreated) return -1
 
@@ -242,6 +265,11 @@ class NativeEmulator {
 
     private external fun nativeRunFrame(
         handle: Long
+    ): IntArray?
+
+    private external fun nativeRunLinkedFrames(
+        firstHandle: Long,
+        secondHandle: Long
     ): IntArray?
 
     private external fun nativeGetLastFrameError(
