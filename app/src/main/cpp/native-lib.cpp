@@ -1,4 +1,3 @@
-
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
@@ -205,8 +204,8 @@ void linkedVblankCallback(
 /*
  * Réception série pour Game Link Web.
  *
- * Attend l'arrivée de l'octet distant au début du transfert,
- * puis transmet ses bits dans l'ordre MSB -> LSB.
+ * Lecture non bloquante de l'octet distant.
+ * Si aucun octet n'est encore arrivé, le bus reste à 1.
  */
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
@@ -217,24 +216,18 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
     }
 
     if (emulator->incomingSerialBit == 0) {
-        std::unique_lock<std::mutex> lock(
+        std::lock_guard<std::mutex> lock(
             emulator->serialMutex
         );
 
-        const bool received = emulator->serialCondition.wait_for(
-            lock,
-            std::chrono::seconds(5),
-            [emulator]() {
-                return !emulator->incomingSerialBytes.empty();
-            }
-        );
-
-        if (received) {
+        if (!emulator->incomingSerialBytes.empty()) {
             emulator->incomingSerialByte =
                 emulator->incomingSerialBytes.front();
 
             emulator->incomingSerialBytes.pop_front();
         } else {
+            // Aucun octet distant disponible :
+            // le bus reste à 1, sans bloquer l'émulation.
             emulator->incomingSerialByte = 0xFF;
         }
     }
