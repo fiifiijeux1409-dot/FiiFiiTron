@@ -1,15 +1,16 @@
+
 package com.fiifiitron
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
  * Deux consoles SameBoy indépendantes reliées localement.
  *
- * Les sauvegardes utilisent directement SaveStorage :
- * aucun dossier ni nom de fichier spécial LINK SOLO.
+ * Les deux consoles avancent avec une synchronisation série
+ * commune gérée directement par le moteur natif.
+ *
+ * Les sauvegardes restent celles des cartouches habituelles.
  */
 class LinkSoloSession(
     private val saveStorage: SaveStorage,
@@ -107,15 +108,8 @@ class LinkSoloSession(
                 }
             }
 
-            // Câble série virtuel entre les deux consoles.
-            player1.setSerialByteListener { value ->
-                player2.receiveSerialByte(value)
-            }
-
-            player2.setSerialByteListener { value ->
-                player1.receiveSerialByte(value)
-            }
-
+            // Aucun transfert artificiel d'octets :
+            // la liaison série est synchronisée dans SameBoy.
             initialized = true
             true
 
@@ -126,10 +120,8 @@ class LinkSoloSession(
     }
 
     /**
-     * Fait avancer les deux Game Boy EN PARALLÈLE.
-     *
-     * Cela permet à chaque moteur de traiter les échanges
-     * série pendant que l'autre console avance également.
+     * Fait avancer les deux Game Boy avec le même
+     * ordonnanceur de cycles et la liaison série native.
      */
     suspend fun runBothFrames(): Pair<IntArray, IntArray> {
         check(initialized) {
@@ -137,29 +129,11 @@ class LinkSoloSession(
         }
 
         return withContext(Dispatchers.Default) {
-            coroutineScope {
-                val frame1 = async {
-                    player1.runFrame()
-                        ?: throw IllegalStateException(
-                            "IMAGE JOUEUR 1 INDISPONIBLE"
-                        )
-                }
-
-                val frame2 = async {
-                    player2.runFrame()
-                        ?: throw IllegalStateException(
-                            "IMAGE JOUEUR 2 INDISPONIBLE"
-                        )
-                }
-
-                Pair(
-                    frame1.await(),
-                    frame2.await()
-                )
-            }
+            player1.runLinkedFrames(player2)
         }
     }
-        /**
+
+    /**
      * Change uniquement l'écran affiché.
      * Les deux moteurs continuent de tourner.
      */
