@@ -45,6 +45,11 @@ struct Emulator {
 
     bool romLoaded = false;
 
+    // Liaison locale entre deux instances SameBoy.
+    Emulator* linkPeer = nullptr;
+    bool linkBitToSend = true;
+    bool linkedVblankOccurred = false;
+
     std::mutex serialMutex;
     std::condition_variable serialCondition;
     std::deque<uint8_t> incomingSerialBytes;
@@ -152,15 +157,54 @@ void observeSerialBit(
     }
 }
 
+// Début d'un bit envoyé par cette console vers l'autre.
+void linkedSerialBitStart(GB_gameboy_t* gb, bool bitToSend) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (emulator != nullptr) {
+        emulator->linkBitToSend = bitToSend;
+    }
+}
+
+// Fin d'un bit : lit le bit présenté par l'autre console,
+// puis lui transmet le bit que cette console vient d'émettre.
+bool linkedSerialBitEnd(GB_gameboy_t* gb) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (emulator == nullptr ||
+        emulator->linkPeer == nullptr ||
+        emulator->linkPeer->gb == nullptr) {
+        return true;
+    }
+
+    const bool received =
+        GB_serial_get_data_bit(emulator->linkPeer->gb);
+
+    GB_serial_set_data_bit(
+        emulator->linkPeer->gb,
+        emulator->linkBitToSend
+    );
+
+    return received;
+}
+
+void linkedVblankCallback(
+    GB_gameboy_t* gb,
+    GB_vblank_type_t
+) {
+    auto* emulator =
+        static_cast<Emulator*>(GB_get_user_data(gb));
+
+    if (emulator != nullptr) {
+        emulator->linkedVblankOccurred = true;
+    }
+}
+
 /*
- * Réception série non bloquante.
- *
- * L'ancienne version attendait jusqu'à 10 secondes
- * l'arrivée d'un octet. Cela pouvait figer le moteur
- * pendant la détection du câble Link.
- *
- * Désormais, si aucun octet n'est disponible,
- * la ligne série reste au niveau haut (1).
+ * Réception série non bloquante pour les connexions
+ * utilisant l'ancien mécanisme de transfert d'octets.
  */
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
@@ -454,15 +498,30 @@ Java_com_fiifiitron_NativeEmulator_nativeDestroy(
         return;
     }
 
+    Emulator* peer = nullptr;
+
     {
         std::lock_guard<std::mutex> lock(
             emulator->coreMutex
         );
 
+        peer = emulator->linkPeer;
+        emulator->linkPeer = nullptr;
+
         if (emulator->gb != nullptr) {
             GB_free(emulator->gb);
             GB_dealloc(emulator->gb);
             emulator->gb = nullptr;
+        }
+    }
+
+    if (peer != nullptr) {
+        std::lock_guard<std::mutex> peerLock(
+            peer->coreMutex
+        );
+
+        if (peer->linkPeer == emulator) {
+            peer->linkPeer = nullptr;
         }
     }
 
@@ -817,6 +876,142 @@ Java_com_fiifiitron_NativeEmulator_nativeRunFrame(
 
     if (env->ExceptionCheck()) {
         emulator->lastFrameError.store(4);
+        return nullptr;
+    }
+
+    return result;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeRunLinkedFrames(
+    JNIEnv* env,
+    jobject,
+    jlong firstHandle,
+    jlong secondHandle
+) {
+    Emulator* first = getEmulator(firstHandle);
+    Emulator* second = getEmulator(secondHandle);
+
+    if (first == nullptr || second == nullptr || first == second) {
+        return nullptr;
+    }
+
+    constexpr size_t FRAME_SIZE =
+        static_cast<size_t>(SCREEN_WIDTH * SCREEN_HEIGHT);
+    constexpr size_t COMBINED_SIZE = FRAME_SIZE * 2;
+    constexpr uint64_t MAX_RUN_CALLS = 4000000;
+
+    std::array<jint, COMBINED_SIZE> combined{};
+
+    {
+        std::scoped_lock lock(
+            first->coreMutex,
+            second->coreMutex
+        );
+
+        first->lastFrameError.store(0);
+        second->lastFrameError.store(0);
+
+        if (first->gb == nullptr || second->gb == nullptr ||
+            !first->romLoaded || !second->romLoaded) {
+            first->lastFrameError.store(5);
+            second->lastFrameError.store(5);
+            return nullptr;
+        }
+
+        // Les deux consoles sont reliées dans les deux sens.
+        first->linkPeer = second;
+        second->linkPeer = first;
+
+        first->linkedVblankOccurred = false;
+        second->linkedVblankOccurred = false;
+        first->linkBitToSend = true;
+        second->linkBitToSend = true;
+
+        // Callback série bit par bit, selon le modèle SameBoy.
+        GB_set_serial_transfer_bit_start_callback(
+            first->gb,
+            linkedSerialBitStart
+        );
+        GB_set_serial_transfer_bit_end_callback(
+            first->gb,
+            linkedSerialBitEnd
+        );
+        GB_set_serial_transfer_bit_start_callback(
+            second->gb,
+            linkedSerialBitStart
+        );
+        GB_set_serial_transfer_bit_end_callback(
+            second->gb,
+            linkedSerialBitEnd
+        );
+
+        GB_set_vblank_callback(
+            first->gb,
+            linkedVblankCallback
+        );
+        GB_set_vblank_callback(
+            second->gb,
+            linkedVblankCallback
+        );
+
+        // Ordonnanceur synchronisé : chaque console avance
+        // selon le nombre de cycles consommés par l'autre.
+        int64_t delta = 0;
+        uint64_t runCalls = 0;
+
+        while ((!first->linkedVblankOccurred ||
+                !second->linkedVblankOccurred) &&
+               runCalls < MAX_RUN_CALLS) {
+            if (delta >= 0) {
+                delta -= static_cast<int64_t>(
+                    GB_run(first->gb)
+                );
+            } else {
+                delta += static_cast<int64_t>(
+                    GB_run(second->gb)
+                );
+            }
+
+            ++runCalls;
+        }
+
+        if (!first->linkedVblankOccurred ||
+            !second->linkedVblankOccurred) {
+            first->lastFrameError.store(6);
+            second->lastFrameError.store(6);
+            return nullptr;
+        }
+
+        for (size_t i = 0; i < FRAME_SIZE; ++i) {
+            combined[i] =
+                static_cast<jint>(first->pixels[i]);
+
+            combined[FRAME_SIZE + i] =
+                static_cast<jint>(second->pixels[i]);
+        }
+    }
+
+    jintArray result = env->NewIntArray(
+        static_cast<jsize>(COMBINED_SIZE)
+    );
+
+    if (result == nullptr) {
+        first->lastFrameError.store(3);
+        second->lastFrameError.store(3);
+        return nullptr;
+    }
+
+    env->SetIntArrayRegion(
+        result,
+        0,
+        static_cast<jsize>(COMBINED_SIZE),
+        combined.data()
+    );
+
+    if (env->ExceptionCheck()) {
+        first->lastFrameError.store(4);
+        second->lastFrameError.store(4);
         return nullptr;
     }
 
