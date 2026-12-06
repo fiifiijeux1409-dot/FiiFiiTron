@@ -152,6 +152,16 @@ void observeSerialBit(
     }
 }
 
+/*
+ * Réception série non bloquante.
+ *
+ * L'ancienne version attendait jusqu'à 10 secondes
+ * l'arrivée d'un octet. Cela pouvait figer le moteur
+ * pendant la détection du câble Link.
+ *
+ * Désormais, si aucun octet n'est disponible,
+ * la ligne série reste au niveau haut (1).
+ */
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
@@ -161,26 +171,17 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
     }
 
     if (emulator->incomingSerialBit == 0) {
-        std::unique_lock<std::mutex> lock(
+        std::lock_guard<std::mutex> lock(
             emulator->serialMutex
         );
 
-        const bool available =
-            emulator->serialCondition.wait_for(
-                lock,
-                std::chrono::seconds(10),
-                [emulator]() {
-                    return !emulator->incomingSerialBytes.empty();
-                }
-            );
-
-        if (!available) {
-            emulator->incomingSerialByte = 0xFF;
-        } else {
+        if (!emulator->incomingSerialBytes.empty()) {
             emulator->incomingSerialByte =
                 emulator->incomingSerialBytes.front();
 
             emulator->incomingSerialBytes.pop_front();
+        } else {
+            emulator->incomingSerialByte = 0xFF;
         }
     }
 
