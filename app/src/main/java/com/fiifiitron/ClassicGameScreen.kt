@@ -354,6 +354,21 @@ fun ClassicGameScreen(
             }
         }
 
+        // Bouton Action Replay réservé au mode Classique.
+        if (activeEmulator?.isCreated == true) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(62.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                ActionReplayButton(
+                    emulator = activeEmulator,
+                    romKey = "${gameName}_${romData.contentHashCode()}"
+                )
+            }
+        }
+
         if (errorMessage != null) {
             Spacer(Modifier.height(6.dp))
 
