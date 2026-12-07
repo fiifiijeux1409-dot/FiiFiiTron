@@ -80,7 +80,6 @@ class NativeEmulator {
         try {
             serialByteListener?.invoke(value and 0xFF)
         } catch (_: Throwable) {
-            // Une erreur réseau ne doit pas faire planter l'émulateur.
         }
     }
 
@@ -94,10 +93,13 @@ class NativeEmulator {
                 localBit
             )
         } catch (_: Throwable) {
-            // Une erreur réseau ne doit pas faire planter l'émulateur.
         }
     }
 
+    /**
+     * Réponse réseau reçue : transmet le bit distant
+     * au moteur natif SameBoy.
+     */
     fun onNativeSerialBitResponse(
         sequence: Long,
         remoteBit: Boolean
@@ -108,7 +110,26 @@ class NativeEmulator {
                 remoteBit
             )
         } catch (_: Throwable) {
-            // Une erreur réseau ne doit pas faire planter l'émulateur.
+        }
+
+        receiveSerialBitResponse(sequence, remoteBit)
+    }
+
+    fun receiveSerialBitResponse(
+        sequence: Long,
+        remoteBit: Boolean
+    ): Boolean {
+        if (!isCreated || sequence < 0L) return false
+
+        return try {
+            nativeProvideSerialBit(
+                nativeHandle,
+                sequence,
+                remoteBit
+            )
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -182,13 +203,8 @@ class NativeEmulator {
     }
 
     /**
-     * Fait avancer les deux consoles dans le même moteur natif.
-     *
-     * Le tableau retourné contient :
-     * - les 160 x 144 pixels du joueur 1 ;
-     * - puis les 160 x 144 pixels du joueur 2.
-     *
-     * Cette méthode appartient au Link Solo.
+     * Fonction réservée au Link Solo :
+     * les deux consoles avancent dans le même moteur natif.
      */
     fun runLinkedFrames(
         other: NativeEmulator
@@ -222,15 +238,8 @@ class NativeEmulator {
             )
         }
 
-        val frame1 = combined.copyOfRange(
-            0,
-            frameSize
-        )
-
-        val frame2 = combined.copyOfRange(
-            frameSize,
-            expectedSize
-        )
+        val frame1 = combined.copyOfRange(0, frameSize)
+        val frame2 = combined.copyOfRange(frameSize, expectedSize)
 
         return Pair(frame1, frame2)
     }
@@ -356,4 +365,10 @@ class NativeEmulator {
         handle: Long,
         value: Int
     ): Boolean
+
+    private external fun nativeProvideSerialBit(
+        handle: Long,
+        sequence: Long,
+        remoteBit: Boolean
+    )
 }
