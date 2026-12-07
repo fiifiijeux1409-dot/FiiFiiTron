@@ -149,7 +149,6 @@ void observeSerialBit(
         sendSerialByteToJava(emulator, outgoing);
     }
 
-    // Envoie chaque bit sortant au pont Wi-Fi.
     if (emulator->serialBitRequestMethod != nullptr &&
         emulator->javaVm != nullptr &&
         emulator->javaOwner != nullptr) {
@@ -269,7 +268,6 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
         return true;
     }
 
-    // Attend le bit distant correspondant à cette impulsion série.
     if (emulator->serialBitRequestMethod != nullptr) {
         std::unique_lock<std::mutex> lock(
             emulator->networkSerialMutex
@@ -1366,6 +1364,130 @@ Java_com_fiifiitron_NativeEmulator_nativeGetLastSerialByte(
     return emulator == nullptr
         ? -1
         : emulator->serialLastByte.load();
+}
+
+// =====================================================
+// ACTION REPLAY / GAMESHARK / GAME GENIE
+// =====================================================
+
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeResetCheats(
+    JNIEnv*,
+    jobject,
+    jlong handle
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return JNI_FALSE;
+    }
+
+    std::lock_guard<std::mutex> lock(
+        emulator->coreMutex
+    );
+
+    if (emulator->gb == nullptr ||
+        !emulator->romLoaded) {
+        return JNI_FALSE;
+    }
+
+    GB_remove_all_cheats(emulator->gb);
+
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeImportCheat(
+    JNIEnv* env,
+    jobject,
+    jlong handle,
+    jstring code,
+    jstring description,
+    jboolean enabled
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr ||
+        code == nullptr ||
+        description == nullptr) {
+        return JNI_FALSE;
+    }
+
+    const char* codeChars =
+        env->GetStringUTFChars(code, nullptr);
+
+    if (codeChars == nullptr) {
+        return JNI_FALSE;
+    }
+
+    const char* descriptionChars =
+        env->GetStringUTFChars(description, nullptr);
+
+    if (descriptionChars == nullptr) {
+        env->ReleaseStringUTFChars(code, codeChars);
+        return JNI_FALSE;
+    }
+
+    bool success = false;
+
+    {
+        std::lock_guard<std::mutex> lock(
+            emulator->coreMutex
+        );
+
+        if (emulator->gb != nullptr &&
+            emulator->romLoaded) {
+
+            const GB_cheat_t* imported =
+                GB_import_cheat(
+                    emulator->gb,
+                    codeChars,
+                    descriptionChars,
+                    enabled == JNI_TRUE
+                );
+
+            success = imported != nullptr;
+        }
+    }
+
+    env->ReleaseStringUTFChars(code, codeChars);
+
+    env->ReleaseStringUTFChars(
+        description,
+        descriptionChars
+    );
+
+    return success ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeSetCheatsEnabled(
+    JNIEnv*,
+    jobject,
+    jlong handle,
+    jboolean enabled
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr) {
+        return JNI_FALSE;
+    }
+
+    std::lock_guard<std::mutex> lock(
+        emulator->coreMutex
+    );
+
+    if (emulator->gb == nullptr ||
+        !emulator->romLoaded) {
+        return JNI_FALSE;
+    }
+
+    GB_set_cheats_enabled(
+        emulator->gb,
+        enabled == JNI_TRUE
+    );
+
+    return JNI_TRUE;
 }
 
 } // extern "C"
