@@ -1,3 +1,4 @@
+
 #include <jni.h>
 #include <cstdint>
 #include <cstdlib>
@@ -44,7 +45,6 @@ struct Emulator {
 
     bool romLoaded = false;
 
-    // Liaison locale entre deux instances SameBoy.
     Emulator* linkPeer = nullptr;
     bool linkBitToSend = true;
     bool linkedVblankOccurred = false;
@@ -60,6 +60,14 @@ struct Emulator {
     JavaVM* javaVm = nullptr;
     jobject javaOwner = nullptr;
     jmethodID serialByteMethod = nullptr;
+    jmethodID serialBitRequestMethod = nullptr;
+
+    std::mutex networkSerialMutex;
+    std::condition_variable networkSerialCondition;
+    uint64_t networkSerialSequence = 0;
+    uint64_t networkWaitingSequence = UINT64_MAX;
+    bool networkRemoteBit = true;
+    bool networkResponseReady = false;
 };
 
 uint32_t encodePixel(
@@ -141,6 +149,58 @@ void observeSerialBit(
         sendSerialByteToJava(emulator, outgoing);
     }
 
+    // Envoie chaque bit sortant au pont Wi-Fi.
+    if (emulator->serialBitRequestMethod != nullptr &&
+        emulator->javaVm != nullptr &&
+        emulator->javaOwner != nullptr) {
+
+        const uint64_t sequence =
+            emulator->networkSerialSequence++;
+
+        {
+            std::lock_guard<std::mutex> lock(
+                emulator->networkSerialMutex
+            );
+
+            emulator->networkWaitingSequence = sequence;
+            emulator->networkResponseReady = false;
+        }
+
+        JNIEnv* callbackEnv = nullptr;
+        bool attachedHere = false;
+
+        jint status = emulator->javaVm->GetEnv(
+            reinterpret_cast<void**>(&callbackEnv),
+            JNI_VERSION_1_6
+        );
+
+        if (status == JNI_EDETACHED) {
+            if (emulator->javaVm->AttachCurrentThread(
+                    &callbackEnv, nullptr) == JNI_OK) {
+                attachedHere = true;
+            }
+        }
+
+        if (callbackEnv != nullptr) {
+            callbackEnv->CallVoidMethod(
+                emulator->javaOwner,
+                emulator->serialBitRequestMethod,
+                static_cast<jlong>(sequence),
+                static_cast<jboolean>(
+                    bitToSend ? JNI_TRUE : JNI_FALSE
+                )
+            );
+
+            if (callbackEnv->ExceptionCheck()) {
+                callbackEnv->ExceptionClear();
+            }
+        }
+
+        if (attachedHere) {
+            emulator->javaVm->DetachCurrentThread();
+        }
+    }
+
     emulator->serialCurrentByte =
         static_cast<uint8_t>(
             (emulator->serialCurrentByte << 1) |
@@ -156,8 +216,10 @@ void observeSerialBit(
     }
 }
 
-// Début d'un bit envoyé par cette console vers l'autre.
-void linkedSerialBitStart(GB_gameboy_t* gb, bool bitToSend) {
+void linkedSerialBitStart(
+    GB_gameboy_t* gb,
+    bool bitToSend
+) {
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
 
@@ -166,8 +228,6 @@ void linkedSerialBitStart(GB_gameboy_t* gb, bool bitToSend) {
     }
 }
 
-// Fin d'un bit : lit le bit présenté par l'autre console,
-// puis lui transmet le bit que cette console vient d'émettre.
 bool linkedSerialBitEnd(GB_gameboy_t* gb) {
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
@@ -201,18 +261,47 @@ void linkedVblankCallback(
     }
 }
 
-/*
- * Réception série pour Game Link Web.
- *
- * Lecture non bloquante de l'octet distant.
- * Si aucun octet n'est encore arrivé, le bus reste à 1.
- */
 bool receiveSerialBit(GB_gameboy_t* gb) {
     auto* emulator =
         static_cast<Emulator*>(GB_get_user_data(gb));
 
     if (!emulator) {
         return true;
+    }
+
+    // Attend le bit distant correspondant à cette impulsion série.
+    if (emulator->serialBitRequestMethod != nullptr) {
+        std::unique_lock<std::mutex> lock(
+            emulator->networkSerialMutex
+        );
+
+        const uint64_t expected =
+            emulator->networkWaitingSequence;
+
+        if (expected != UINT64_MAX) {
+            emulator->networkSerialCondition.wait_for(
+                lock,
+                std::chrono::milliseconds(1500),
+                [&] {
+                    return emulator->networkResponseReady ||
+                           emulator->networkWaitingSequence != expected;
+                }
+            );
+
+            if (emulator->networkResponseReady &&
+                emulator->networkWaitingSequence == expected) {
+
+                const bool bit = emulator->networkRemoteBit;
+
+                emulator->networkResponseReady = false;
+                emulator->networkWaitingSequence = UINT64_MAX;
+
+                return bit;
+            }
+
+            emulator->networkWaitingSequence = UINT64_MAX;
+            emulator->networkResponseReady = false;
+        }
     }
 
     if (emulator->incomingSerialBit == 0) {
@@ -226,8 +315,6 @@ bool receiveSerialBit(GB_gameboy_t* gb) {
 
             emulator->incomingSerialBytes.pop_front();
         } else {
-            // Aucun octet distant disponible :
-            // le bus reste à 1, sans bloquer l'émulation.
             emulator->incomingSerialByte = 0xFF;
         }
     }
@@ -423,10 +510,17 @@ Java_com_fiifiitron_NativeEmulator_nativeCreate(
             "(I)V"
         );
 
+        emulator->serialBitRequestMethod = env->GetMethodID(
+            ownerClass,
+            "onNativeSerialBitRequested",
+            "(JZ)V"
+        );
+
         env->DeleteLocalRef(ownerClass);
     }
 
-    if (emulator->serialByteMethod == nullptr) {
+    if (emulator->serialByteMethod == nullptr ||
+        emulator->serialBitRequestMethod == nullptr) {
         env->DeleteGlobalRef(emulator->javaOwner);
         delete emulator;
         return 0;
@@ -529,6 +623,7 @@ Java_com_fiifiitron_NativeEmulator_nativeDestroy(
     }
 
     emulator->serialCondition.notify_all();
+    emulator->networkSerialCondition.notify_all();
 
     if (emulator->javaOwner != nullptr) {
         env->DeleteGlobalRef(emulator->javaOwner);
@@ -582,6 +677,10 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
 
             emulator->serialBitCount = 0;
             emulator->serialCurrentByte = 0;
+            emulator->networkSerialSequence = 0;
+            emulator->networkWaitingSequence = UINT64_MAX;
+            emulator->networkResponseReady = false;
+
             emulator->incomingSerialBit = 0;
             emulator->incomingSerialByte = 0xFF;
             emulator->externalSerialStartSent = false;
@@ -604,8 +703,6 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
                 emulator->audioFrameCount = 0;
             }
 
-            // Détection du modèle à partir de l'en-tête de la ROM.
-            // Le bit 7 de l'octet 0x143 indique la compatibilité GBC.
             const auto* romBytes =
                 reinterpret_cast<const uint8_t*>(bytes);
 
@@ -618,7 +715,6 @@ Java_com_fiifiitron_NativeEmulator_nativeLoadRom(
             );
 
             if (!colorCompatible) {
-                // Palette verte officielle de la Game Boy originale.
                 GB_set_palette(
                     emulator->gb,
                     &GB_PALETTE_DMG
@@ -922,7 +1018,6 @@ Java_com_fiifiitron_NativeEmulator_nativeRunLinkedFrames(
             return nullptr;
         }
 
-        // Les deux consoles sont reliées dans les deux sens.
         first->linkPeer = second;
         second->linkPeer = first;
 
@@ -931,7 +1026,6 @@ Java_com_fiifiitron_NativeEmulator_nativeRunLinkedFrames(
         first->linkBitToSend = true;
         second->linkBitToSend = true;
 
-        // Callback série bit par bit, selon le modèle SameBoy.
         GB_set_serial_transfer_bit_start_callback(
             first->gb,
             linkedSerialBitStart
@@ -958,14 +1052,13 @@ Java_com_fiifiitron_NativeEmulator_nativeRunLinkedFrames(
             linkedVblankCallback
         );
 
-        // Ordonnanceur synchronisé : chaque console avance
-        // selon le nombre de cycles consommés par l'autre.
         int64_t delta = 0;
         uint64_t runCalls = 0;
 
         while ((!first->linkedVblankOccurred ||
                 !second->linkedVblankOccurred) &&
                runCalls < MAX_RUN_CALLS) {
+
             if (delta >= 0) {
                 delta -= static_cast<int64_t>(
                     GB_run(first->gb)
@@ -1201,6 +1294,39 @@ Java_com_fiifiitron_NativeEmulator_nativeQueueSerialByte(
     emulator->serialCondition.notify_all();
 
     return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_fiifiitron_NativeEmulator_nativeProvideSerialBit(
+    JNIEnv*,
+    jobject,
+    jlong handle,
+    jlong sequence,
+    jboolean remoteBit
+) {
+    Emulator* emulator = getEmulator(handle);
+
+    if (emulator == nullptr || sequence < 0) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(
+            emulator->networkSerialMutex
+        );
+
+        if (emulator->networkWaitingSequence !=
+            static_cast<uint64_t>(sequence)) {
+            return;
+        }
+
+        emulator->networkRemoteBit =
+            remoteBit == JNI_TRUE;
+
+        emulator->networkResponseReady = true;
+    }
+
+    emulator->networkSerialCondition.notify_all();
 }
 
 JNIEXPORT jint JNICALL
