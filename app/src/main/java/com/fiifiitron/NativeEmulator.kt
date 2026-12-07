@@ -23,6 +23,14 @@ class NativeEmulator {
     @Volatile
     private var serialByteListener: ((Int) -> Unit)? = null
 
+    @Volatile
+    private var serialBitRequestListener:
+        ((Long, Boolean) -> Unit)? = null
+
+    @Volatile
+    private var serialBitResponseListener:
+        ((Long, Boolean) -> Unit)? = null
+
     val isCreated: Boolean
         get() = nativeHandle != 0L
 
@@ -56,9 +64,49 @@ class NativeEmulator {
         serialByteListener = listener
     }
 
+    fun setSerialBitRequestListener(
+        listener: ((Long, Boolean) -> Unit)?
+    ) {
+        serialBitRequestListener = listener
+    }
+
+    fun setSerialBitResponseListener(
+        listener: ((Long, Boolean) -> Unit)?
+    ) {
+        serialBitResponseListener = listener
+    }
+
     fun onNativeSerialByte(value: Int) {
         try {
             serialByteListener?.invoke(value and 0xFF)
+        } catch (_: Throwable) {
+            // Une erreur réseau ne doit pas faire planter l'émulateur.
+        }
+    }
+
+    fun onNativeSerialBitRequested(
+        sequence: Long,
+        localBit: Boolean
+    ) {
+        try {
+            serialBitRequestListener?.invoke(
+                sequence,
+                localBit
+            )
+        } catch (_: Throwable) {
+            // Une erreur réseau ne doit pas faire planter l'émulateur.
+        }
+    }
+
+    fun onNativeSerialBitResponse(
+        sequence: Long,
+        remoteBit: Boolean
+    ) {
+        try {
+            serialBitResponseListener?.invoke(
+                sequence,
+                remoteBit
+            )
         } catch (_: Throwable) {
             // Une erreur réseau ne doit pas faire planter l'émulateur.
         }
@@ -140,8 +188,7 @@ class NativeEmulator {
      * - les 160 x 144 pixels du joueur 1 ;
      * - puis les 160 x 144 pixels du joueur 2.
      *
-     * La synchronisation série réelle sera assurée
-     * par le moteur natif Link Solo.
+     * Cette méthode appartient au Link Solo.
      */
     fun runLinkedFrames(
         other: NativeEmulator
@@ -236,6 +283,8 @@ class NativeEmulator {
         if (nativeHandle == 0L) return
 
         serialByteListener = null
+        serialBitRequestListener = null
+        serialBitResponseListener = null
 
         nativeDestroy(nativeHandle)
         nativeHandle = 0L
