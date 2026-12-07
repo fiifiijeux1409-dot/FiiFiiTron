@@ -54,7 +54,6 @@ fun ClassicGameScreen(
         SaveStorage(context)
     }
 
-    // Surface vidéo Android dédiée.
     val gameSurfaceView = remember(context) {
         GameFrameSurfaceView(context)
     }
@@ -150,21 +149,6 @@ fun ClassicGameScreen(
                 return@LaunchedEffect
             }
 
-            // --------------------------------------------------
-            // GAME LINK WEB : ENVOI DES OCTETS SÉRIE
-            // --------------------------------------------------
-
-            sessionEmulator.setSerialByteListener { value ->
-                if (
-                    GameLinkSession.isWebConnected &&
-                    GameLinkSession.webPlayerNumber in 1..2
-                ) {
-                    GameLinkSession.sendWebBinaryMessage(
-                        byteArrayOf((value and 0xFF).toByte())
-                    )
-                }
-            }
-
             // Recherche d'une sauvegarde existante.
             val savedData = withContext(Dispatchers.IO) {
                 saveStorage.readSave(gameName, romData)
@@ -234,31 +218,10 @@ fun ClassicGameScreen(
             audioTrack = track
             track.play()
 
-            // Boucle de jeu : réseau, moteur, audio et vidéo.
+            // Boucle de jeu : moteur, audio et vidéo.
             while (coroutineContext.isActive) {
 
                 val pixels = withContext(Dispatchers.Default) {
-
-                    // --------------------------------------------------
-                    // GAME LINK WEB : RÉCEPTION DES OCTETS SÉRIE
-                    // --------------------------------------------------
-
-                    if (
-                        GameLinkSession.isWebConnected &&
-                        GameLinkSession.webPlayerNumber in 1..2
-                    ) {
-                        while (true) {
-                            val packet =
-                                GameLinkSession.consumeWebBinaryMessage()
-                                    ?: break
-
-                            for (byte in packet) {
-                                sessionEmulator.receiveSerialByte(
-                                    byte.toInt() and 0xFF
-                                )
-                            }
-                        }
-                    }
 
                     val result = sessionEmulator.runFrame()
                     val audio = sessionEmulator.readAudio(800)
@@ -272,7 +235,6 @@ fun ClassicGameScreen(
                         )
                     }
 
-                    // Dessin direct sur la surface vidéo.
                     if (result != null) {
                         gameSurfaceView.render(result)
                     }
@@ -308,9 +270,6 @@ fun ClassicGameScreen(
                 "${exception.javaClass.simpleName}: ${exception.message ?: "ERREUR INCONNUE"}"
 
         } finally {
-            // Désactive le transfert réseau avant de fermer le moteur.
-            sessionEmulator.setSerialByteListener(null)
-
             // Sauvegarde finale.
             try {
                 withContext(NonCancellable) {
