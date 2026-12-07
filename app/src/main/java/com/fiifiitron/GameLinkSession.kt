@@ -6,21 +6,16 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * Session GAME LINK partagée dans toute l'application.
+ * Session GAME LINK locale de FiiFiiTron.
  *
- * L'ancien transport Wi-Fi est conservé.
- * Le transport Web prend en charge les messages texte et binaires.
+ * Un téléphone héberge la partie.
+ * Le deuxième téléphone rejoint avec son adresse IP.
  */
 object GameLinkSession {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    // --------------------------------------------------
-    // ANCIENNE CONNEXION WI-FI
-    // --------------------------------------------------
 
     var status by mutableStateOf(
         WifiLinkConnection.Status.IDLE
@@ -71,153 +66,52 @@ object GameLinkSession {
                     receivedMessage = message
                 }
             }
-        }
-    )
 
-    // --------------------------------------------------
-    // CONNEXION WEB
-    // --------------------------------------------------
-
-    var webStatus by mutableStateOf(
-        WebLinkConnection.Status.IDLE
-    )
-        private set
-
-    var webStatusMessage by mutableStateOf(
-        "GAME LINK WEB DÉCONNECTÉ"
-    )
-        private set
-
-    var webRoomCode by mutableStateOf("")
-        private set
-
-    var webPlayerNumber by mutableStateOf(0)
-        private set
-
-    var webReceivedMessage by mutableStateOf("")
-        private set
-
-    var webReceivedBinary by mutableStateOf<ByteArray?>(null)
-        private set
-
-    // File d'attente pour ne perdre aucun paquet binaire.
-    private val webBinaryQueue =
-        ConcurrentLinkedQueue<ByteArray>()
-
-    var isWebConnected by mutableStateOf(false)
-        private set
-
-    var isWebWaiting by mutableStateOf(false)
-        private set
-
-    var isWebConnecting by mutableStateOf(false)
-        private set
-
-    val webConnection = WebLinkConnection(
-        object : WebLinkConnection.Listener {
-
-            override fun onStatusChanged(
-                status: WebLinkConnection.Status,
-                message: String
+            override fun onSerialBitRequested(
+                sequence: Long,
+                localBit: Boolean
             ) {
-                mainHandler.post {
-                    webStatus = status
-                    webStatusMessage = message
-
-                    isWebConnected =
-                        status == WebLinkConnection.Status.CONNECTED
-
-                    isWebWaiting =
-                        status == WebLinkConnection.Status.WAITING_FOR_PLAYER
-
-                    isWebConnecting =
-                        status == WebLinkConnection.Status.CONNECTING ||
-                        status == WebLinkConnection.Status.CREATING
-                }
+                // Le raccordement au moteur SameBoy
+                // sera effectué dans le pont Game Link.
             }
 
-            override fun onMessageReceived(message: String) {
-                mainHandler.post {
-                    webReceivedMessage = message
-                }
-            }
-
-            override fun onBinaryMessageReceived(message: ByteArray) {
-                val copy = message.copyOf()
-
-                webBinaryQueue.offer(copy)
-
-                mainHandler.post {
-                    webReceivedBinary = copy
-                }
-            }
-
-            override fun onRoomCreated(code: String) {
-                mainHandler.post {
-                    webRoomCode = code
-                }
-            }
-
-            override fun onPlayerAssigned(player: Int) {
-                mainHandler.post {
-                    webPlayerNumber = player
-                }
+            override fun onSerialBitResponse(
+                sequence: Long,
+                remoteBit: Boolean
+            ) {
+                // Le raccordement au moteur SameBoy
+                // sera effectué dans le pont Game Link.
             }
         }
     )
 
-    // --------------------------------------------------
-    // COMMANDES WEB
-    // --------------------------------------------------
-
-    fun createWebRoom() {
-        webRoomCode = ""
-        webPlayerNumber = 0
-        webReceivedMessage = ""
-        webReceivedBinary = null
-        webBinaryQueue.clear()
-
-        webConnection.createRoom()
+    fun hostLocalGame(port: Int = WifiLinkConnection.DEFAULT_PORT) {
+        receivedMessage = ""
+        connection.startHost(port)
     }
 
-    fun joinWebRoom(code: String) {
-        webPlayerNumber = 0
-        webReceivedMessage = ""
-        webReceivedBinary = null
-        webBinaryQueue.clear()
-
-        webConnection.joinRoom(code)
+    fun joinLocalGame(
+        address: String,
+        port: Int = WifiLinkConnection.DEFAULT_PORT
+    ) {
+        receivedMessage = ""
+        connection.joinHost(address, port)
     }
 
-    fun sendWebMessage(message: String) {
-        webConnection.sendMessage(message)
+    fun sendMessage(message: String): Boolean {
+        return connection.sendMessage(message)
     }
 
-    fun sendWebBinaryMessage(message: ByteArray) {
-        webConnection.sendBinaryMessage(message)
+    fun isLocalConnected(): Boolean {
+        return connection.isConnected()
     }
 
-    /**
-     * Récupère le prochain paquet binaire reçu.
-     * Chaque paquet est consommé une seule fois.
-     */
-    fun consumeWebBinaryMessage(): ByteArray? {
-        val message = webBinaryQueue.poll()
-
-        if (webBinaryQueue.isEmpty()) {
-            webReceivedBinary = null
-        }
-
-        return message
+    fun getLocalAddress(): String? {
+        return WifiLinkConnection.getLocalWifiAddress()
     }
-
-    // --------------------------------------------------
-    // DÉCONNEXION
-    // --------------------------------------------------
 
     fun disconnect() {
         connection.close()
-        webConnection.disconnect()
 
         status = WifiLinkConnection.Status.IDLE
         statusMessage = "GAME LINK DÉCONNECTÉ"
@@ -225,17 +119,5 @@ object GameLinkSession {
         isWaiting = false
         isConnecting = false
         receivedMessage = ""
-
-        webStatus = WebLinkConnection.Status.IDLE
-        webStatusMessage = "GAME LINK WEB DÉCONNECTÉ"
-        webRoomCode = ""
-        webPlayerNumber = 0
-        webReceivedMessage = ""
-        webReceivedBinary = null
-        webBinaryQueue.clear()
-
-        isWebConnected = false
-        isWebWaiting = false
-        isWebConnecting = false
     }
 }
