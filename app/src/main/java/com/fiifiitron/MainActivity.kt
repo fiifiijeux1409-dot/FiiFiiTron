@@ -82,6 +82,8 @@ fun FiiFiiTronApp() {
     val context = LocalContext.current
     val storage = remember { CartridgeStorage(context) }
 
+    var showStartup by remember { mutableStateOf(true) }
+
     var cartridges by remember {
         mutableStateOf(storage.getAll())
     }
@@ -270,10 +272,13 @@ fun FiiFiiTronApp() {
         activeMode = null
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Black
-    ) {
+    if (showStartup) {
+        StartupScreen(onFinished = { showStartup = false })
+    } else {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Black
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -392,6 +397,7 @@ fun FiiFiiTronApp() {
                 }
             }
         }
+    }
     }
 }
 
