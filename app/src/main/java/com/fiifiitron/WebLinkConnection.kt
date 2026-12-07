@@ -1,40 +1,48 @@
 
 package com.fiifiitron
 
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okio.ByteString
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Connexion GAME LINK par Internet.
+ * Connexion réseau locale de FiiFiiTron.
  *
- * Premier téléphone : joueur 1, en attente.
- * Deuxième téléphone : joueur 2.
- *
- * Transporte les messages texte de contrôle et les paquets
- * binaires destinés au futur transfert série SameBoy.
+ * Transport TCP pour :
+ * - les messages de contrôle GAME LINK ;
+ * - les demandes de transfert d'un bit série ;
+ * - les réponses aux transferts de bits série.
  */
-class WebLinkConnection(
+class WifiLinkConnection(
     private val listener: Listener
 ) {
 
     interface Listener {
         fun onStatusChanged(status: Status, message: String)
         fun onMessageReceived(message: String)
-        fun onBinaryMessageReceived(message: ByteArray) {}
-        fun onRoomCreated(code: String) {}
-        fun onPlayerAssigned(player: Int) {}
+
+        fun onSerialBitRequested(
+            sequence: Long,
+            localBit: Boolean
+        ) {}
+
+        fun onSerialBitResponse(
+            sequence: Long,
+            remoteBit: Boolean
+        ) {}
     }
 
     enum class Status {
         IDLE,
-        CREATING,
         WAITING_FOR_PLAYER,
         CONNECTING,
         CONNECTED,
@@ -43,378 +51,479 @@ class WebLinkConnection(
     }
 
     companion object {
-        const val SERVER_URL =
-            "https://fiifiitron.philippe-pruneau62440.workers.dev"
+        const val DEFAULT_PORT = 56400
 
-        private const val ROOM_CODE_LENGTH = 8
-    }
+        private const val MAX_MESSAGE_LENGTH = 4096
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+        private const val SERIAL_REQUEST_PREFIX = "SERIAL_REQ:"
+        private const val SERIAL_RESPONSE_PREFIX = "SERIAL_RES:"
 
-    private val closed = AtomicBoolean(false)
+        fun getLocalWifiAddress(): String? {
+            return try {
+                val interfaces = NetworkInterface.getNetworkInterfaces()
 
-    @Volatile
-    private var webSocket: WebSocket? = null
+                while (interfaces.hasMoreElements()) {
+                    val networkInterface = interfaces.nextElement()
 
-    @Volatile
-    var roomCode: String = ""
-        private set
+                    if (!networkInterface.isUp ||
+                        networkInterface.isLoopback
+                    ) {
+                        continue
+                    }
 
-    @Volatile
-    var playerNumber: Int = 0
-        private set
+                    val addresses = networkInterface.inetAddresses
 
-    @Volatile
-    private var intentionalClose = false
+                    while (addresses.hasMoreElements()) {
+                        val address = addresses.nextElement()
 
-    fun createRoom() {
-        if (closed.get()) return
-
-        closeSocket()
-        intentionalClose = false
-        roomCode = ""
-        playerNumber = 0
-
-        notifyStatus(
-            Status.CREATING,
-            "CRÉATION DE LA SALLE..."
-        )
-
-        val request = Request.Builder()
-            .url("$SERVER_URL/api/create")
-            .get()
-            .build()
-
-        client.newCall(request).enqueue(
-            object : okhttp3.Callback {
-
-                override fun onFailure(
-                    call: okhttp3.Call,
-                    exception: java.io.IOException
-                ) {
-                    if (closed.get()) return
-
-                    notifyStatus(
-                        Status.ERROR,
-                        "ERREUR SERVEUR : ${exception.message ?: "CONNEXION IMPOSSIBLE"}"
-                    )
-                }
-
-                override fun onResponse(
-                    call: okhttp3.Call,
-                    response: Response
-                ) {
-                    response.use {
-                        if (closed.get()) return
-
-                        if (!it.isSuccessful) {
-                            notifyStatus(
-                                Status.ERROR,
-                                "ERREUR CRÉATION SALLE : HTTP ${it.code}"
-                            )
-                            return
-                        }
-
-                        try {
-                            val body = it.body?.string()
-                                ?: throw IllegalStateException(
-                                    "RÉPONSE SERVEUR VIDE"
-                                )
-
-                            val json = JSONObject(body)
-
-                            if (!json.optBoolean("success")) {
-                                throw IllegalStateException(
-                                    "CRÉATION DE SALLE REFUSÉE"
-                                )
-                            }
-
-                            val code = json.getString("roomCode")
-                            val wsUrl = json.getString("websocketUrl")
-
-                            if (!code.matches(
-                                    Regex("[A-Z0-9]{$ROOM_CODE_LENGTH}")
-                                )
-                            ) {
-                                throw IllegalStateException(
-                                    "CODE DE SALLE INVALIDE"
-                                )
-                            }
-
-                            roomCode = code
-                            notifyRoomCreated(code)
-
-                            connectWebSocket(
-                                wsUrl,
-                                waitingForPlayer = true
-                            )
-
-                        } catch (exception: Exception) {
-                            notifyStatus(
-                                Status.ERROR,
-                                "RÉPONSE SERVEUR INVALIDE : ${exception.message}"
-                            )
+                        if (address is Inet4Address &&
+                            !address.isLoopbackAddress &&
+                            address.isSiteLocalAddress
+                        ) {
+                            return address.hostAddress
                         }
                     }
                 }
+
+                null
+            } catch (_: Exception) {
+                null
             }
-        )
+        }
     }
 
-    fun joinRoom(codeInput: String) {
+    private val executor: ExecutorService =
+        Executors.newCachedThreadPool()
+
+    private val closed = AtomicBoolean(false)
+    private val connected = AtomicBoolean(false)
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var socket: Socket? = null
+
+    @Volatile
+    private var input: DataInputStream? = null
+
+    @Volatile
+    private var output: DataOutputStream? = null
+
+    fun isConnected(): Boolean {
+        return connected.get()
+    }
+
+    /**
+     * Crée une partie et attend le second téléphone.
+     */
+    fun startHost(port: Int = DEFAULT_PORT) {
         if (closed.get()) return
 
-        val code = codeInput
-            .trim()
-            .uppercase()
+        executor.execute {
+            try {
+                notifyStatus(
+                    Status.WAITING_FOR_PLAYER,
+                    "EN ATTENTE DU JOUEUR"
+                )
 
-        if (!code.matches(
-                Regex("[A-Z0-9]{$ROOM_CODE_LENGTH}")
-            )
-        ) {
+                val server = ServerSocket(port)
+                server.reuseAddress = true
+                serverSocket = server
+
+                if (closed.get()) {
+                    server.close()
+                    return@execute
+                }
+
+                val client = server.accept()
+
+                if (closed.get()) {
+                    client.close()
+                    return@execute
+                }
+
+                server.close()
+                serverSocket = null
+
+                establishConnection(client)
+
+            } catch (exception: Exception) {
+                if (!closed.get()) {
+                    notifyStatus(
+                        Status.ERROR,
+                        "ERREUR HÔTE : ${
+                            exception.message
+                                ?: "CONNEXION IMPOSSIBLE"
+                        }"
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Rejoint une partie avec l'adresse IP de l'hôte.
+     */
+    fun joinHost(
+        hostAddress: String,
+        port: Int = DEFAULT_PORT
+    ) {
+        if (closed.get()) return
+
+        val address = hostAddress.trim()
+
+        if (address.isEmpty()) {
             notifyStatus(
                 Status.ERROR,
-                "LE CODE DOIT CONTENIR 8 CARACTÈRES"
+                "ADRESSE IP MANQUANTE"
             )
             return
         }
 
-        closeSocket()
-        intentionalClose = false
+        executor.execute {
+            try {
+                notifyStatus(
+                    Status.CONNECTING,
+                    "CONNEXION EN COURS"
+                )
 
-        roomCode = code
-        playerNumber = 0
+                val client = Socket()
 
-        notifyStatus(
-            Status.CONNECTING,
-            "RECHERCHE DE LA SALLE $code..."
-        )
+                client.tcpNoDelay = true
+                client.keepAlive = true
 
-        val wsUrl =
-            "wss://fiifiitron.philippe-pruneau62440.workers.dev/room/$code"
+                client.connect(
+                    java.net.InetSocketAddress(address, port),
+                    8000
+                )
 
-        connectWebSocket(
-            wsUrl,
-            waitingForPlayer = false
-        )
-    }
-
-    private fun connectWebSocket(
-        url: String,
-        waitingForPlayer: Boolean
-    ) {
-        if (closed.get()) return
-
-        val request = Request.Builder()
-            .url(url)
-            .build()
-
-        webSocket = client.newWebSocket(
-            request,
-            object : WebSocketListener() {
-
-                override fun onOpen(
-                    webSocket: WebSocket,
-                    response: Response
-                ) {
-                    if (closed.get()) {
-                        webSocket.close(1000, "Application fermée")
-                        return
-                    }
-
-                    notifyStatus(
-                        if (waitingForPlayer) {
-                            Status.WAITING_FOR_PLAYER
-                        } else {
-                            Status.CONNECTING
-                        },
-                        if (waitingForPlayer) {
-                            "SALLE CRÉÉE : EN ATTENTE DU JOUEUR"
-                        } else {
-                            "SERVEUR CONTACTÉ : IDENTIFICATION..."
-                        }
-                    )
+                if (closed.get()) {
+                    client.close()
+                    return@execute
                 }
 
-                override fun onMessage(
-                    webSocket: WebSocket,
-                    text: String
-                ) {
-                    if (closed.get()) return
+                establishConnection(client)
 
-                    processServerMessage(
-                        text,
-                        waitingForPlayer
-                    )
-                }
-
-                /**
-                 * Réception des paquets binaires envoyés
-                 * par le téléphone distant.
-                 */
-                override fun onMessage(
-                    webSocket: WebSocket,
-                    bytes: ByteString
-                ) {
-                    if (closed.get()) return
-
-                    try {
-                        listener.onBinaryMessageReceived(
-                            bytes.toByteArray()
-                        )
-                    } catch (_: Exception) {
-                        // Une erreur de traitement ne doit pas
-                        // faire tomber la connexion WebSocket.
-                    }
-                }
-
-                override fun onFailure(
-                    webSocket: WebSocket,
-                    throwable: Throwable,
-                    response: Response?
-                ) {
-                    if (closed.get() || intentionalClose) return
-
-                    val detail = response?.let {
-                        "HTTP ${it.code}"
-                    } ?: (throwable.message ?: "ERREUR RÉSEAU")
-
+            } catch (exception: Exception) {
+                if (!closed.get()) {
                     notifyStatus(
                         Status.ERROR,
-                        "CONNEXION WEB IMPOSSIBLE : $detail"
-                    )
-                }
-
-                override fun onClosed(
-                    webSocket: WebSocket,
-                    code: Int,
-                    reason: String
-                ) {
-                    if (closed.get() || intentionalClose) return
-
-                    notifyStatus(
-                        Status.DISCONNECTED,
-                        "CONNEXION FERMÉE : $reason"
+                        "CONNEXION IMPOSSIBLE : ${
+                            exception.message
+                                ?: "VÉRIFIE L'ADRESSE IP"
+                        }"
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Prépare les flux réseau et démarre la réception.
+     */
+    private fun establishConnection(client: Socket) {
+        try {
+            client.tcpNoDelay = true
+            client.keepAlive = true
+
+            socket = client
+
+            input = DataInputStream(
+                BufferedInputStream(client.getInputStream())
+            )
+
+            output = DataOutputStream(
+                BufferedOutputStream(client.getOutputStream())
+            )
+
+            connected.set(true)
+
+            notifyStatus(
+                Status.CONNECTED,
+                "TÉLÉPHONE CONNECTÉ : ${
+                    client.inetAddress.hostAddress
+                }"
+            )
+
+            listenForMessages()
+
+        } catch (exception: Exception) {
+            disconnectWithError(exception)
+        }
+    }
+
+    /**
+     * Envoie un message de contrôle classique.
+     */
+    fun sendMessage(message: String): Boolean {
+        if (!connected.get() || closed.get()) {
+            return false
+        }
+
+        val bytes = message.toByteArray(Charsets.UTF_8)
+
+        if (bytes.size > MAX_MESSAGE_LENGTH) {
+            return false
+        }
+
+        return sendPacket(bytes)
+    }
+
+    /**
+     * Demande au téléphone distant son bit série.
+     */
+    fun sendSerialBitRequest(
+        sequence: Long,
+        localBit: Boolean
+    ): Boolean {
+        if (sequence < 0L) return false
+
+        val bit = if (localBit) 1 else 0
+
+        val packet = (
+            SERIAL_REQUEST_PREFIX +
+                sequence +
+                ":" +
+                bit
+            ).toByteArray(Charsets.UTF_8)
+
+        return sendPacket(packet)
+    }
+
+    /**
+     * Renvoie le bit série demandé par le téléphone distant.
+     */
+    fun sendSerialBitResponse(
+        sequence: Long,
+        remoteBit: Boolean
+    ): Boolean {
+        if (sequence < 0L) return false
+
+        val bit = if (remoteBit) 1 else 0
+
+        val packet = (
+            SERIAL_RESPONSE_PREFIX +
+                sequence +
+                ":" +
+                bit
+            ).toByteArray(Charsets.UTF_8)
+
+        return sendPacket(packet)
+    }
+
+    /**
+     * Écrit un paquet complet :
+     * longueur sur quatre octets, puis contenu.
+     */
+    private fun sendPacket(bytes: ByteArray): Boolean {
+        if (!connected.get() || closed.get()) {
+            return false
+        }
+
+        if (bytes.size > MAX_MESSAGE_LENGTH) {
+            return false
+        }
+
+        return try {
+            synchronized(this) {
+                val stream = output ?: return false
+
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
+                stream.flush()
+            }
+
+            true
+
+        } catch (exception: Exception) {
+            disconnectWithError(exception)
+            false
+        }
+    }
+
+    /**
+     * Écoute les paquets reçus.
+     */
+    private fun listenForMessages() {
+        executor.execute {
+            try {
+                while (!closed.get() && connected.get()) {
+                    val stream = input ?: break
+
+                    val length = stream.readInt()
+
+                    if (length <= 0 ||
+                        length > MAX_MESSAGE_LENGTH
+                    ) {
+                        throw SocketException(
+                            "TAILLE DE PAQUET INVALIDE"
+                        )
+                    }
+
+                    val bytes = ByteArray(length)
+
+                    stream.readFully(bytes)
+
+                    processPacket(
+                        String(bytes, Charsets.UTF_8)
+                    )
+                }
+
+            } catch (exception: Exception) {
+                if (!closed.get()) {
+                    disconnectWithError(exception)
+                }
+            }
+        }
+    }
+
+    /**
+     * Distingue les paquets série des messages classiques.
+     */
+    private fun processPacket(packet: String) {
+        when {
+            packet.startsWith(SERIAL_REQUEST_PREFIX) -> {
+                processSerialRequest(packet)
+            }
+
+            packet.startsWith(SERIAL_RESPONSE_PREFIX) -> {
+                processSerialResponse(packet)
+            }
+
+            else -> {
+                listener.onMessageReceived(packet)
+            }
+        }
+    }
+
+    /**
+     * Traite une demande de bit série.
+     */
+    private fun processSerialRequest(packet: String) {
+        val content = packet.removePrefix(
+            SERIAL_REQUEST_PREFIX
+        )
+
+        val separator = content.lastIndexOf(':')
+
+        if (separator <= 0) return
+
+        val sequence = content
+            .substring(0, separator)
+            .toLongOrNull()
+            ?: return
+
+        val bitValue = content
+            .substring(separator + 1)
+            .toIntOrNull()
+            ?: return
+
+        if (sequence < 0L || bitValue !in 0..1) {
+            return
+        }
+
+        listener.onSerialBitRequested(
+            sequence,
+            bitValue == 1
         )
     }
 
-    private fun processServerMessage(
-        message: String,
-        waitingForPlayer: Boolean
-    ) {
-        try {
-            val json = JSONObject(message)
+    /**
+     * Traite la réponse du téléphone distant.
+     */
+    private fun processSerialResponse(packet: String) {
+        val content = packet.removePrefix(
+            SERIAL_RESPONSE_PREFIX
+        )
 
-            when (json.optString("type")) {
+        val separator = content.lastIndexOf(':')
 
-                "CONNECTED" -> {
-                    playerNumber = json.optInt("player", 0)
+        if (separator <= 0) return
 
-                    notifyPlayerAssigned(playerNumber)
+        val sequence = content
+            .substring(0, separator)
+            .toLongOrNull()
+            ?: return
 
-                    if (waitingForPlayer) {
-                        notifyStatus(
-                            Status.WAITING_FOR_PLAYER,
-                            "JOUEUR $playerNumber : EN ATTENTE DU DEUXIÈME JOUEUR"
-                        )
-                    } else {
-                        notifyStatus(
-                            Status.CONNECTED,
-                            "JOUEUR $playerNumber CONNECTÉ"
-                        )
-                    }
-                }
+        val bitValue = content
+            .substring(separator + 1)
+            .toIntOrNull()
+            ?: return
 
-                "PLAYER_JOINED" -> {
-                    notifyStatus(
-                        Status.CONNECTED,
-                        "LES DEUX JOUEURS SONT CONNECTÉS"
-                    )
-                }
+        if (sequence < 0L || bitValue !in 0..1) {
+            return
+        }
 
-                "PLAYER_DISCONNECTED" -> {
-                    notifyStatus(
-                        Status.DISCONNECTED,
-                        "L'AUTRE JOUEUR S'EST DÉCONNECTÉ"
-                    )
-                }
+        listener.onSerialBitResponse(
+            sequence,
+            bitValue == 1
+        )
+    }
 
-                else -> {
-                    listener.onMessageReceived(message)
-                }
-            }
+    /**
+     * Gère une interruption de la connexion.
+     */
+    private fun disconnectWithError(exception: Exception) {
+        if (connected.getAndSet(false)) {
+            closeSocketOnly()
 
-        } catch (_: Exception) {
-            listener.onMessageReceived(message)
+            notifyStatus(
+                Status.DISCONNECTED,
+                "JOUEUR DÉCONNECTÉ : ${
+                    exception.message
+                        ?: "LIAISON INTERROMPUE"
+                }"
+            )
         }
     }
 
     /**
-     * Envoie un message texte de contrôle.
+     * Ferme la connexion et libère les ressources.
      */
-    fun sendMessage(message: String): Boolean {
-        if (closed.get()) return false
-
-        return try {
-            webSocket?.send(message) == true
-        } catch (_: Exception) {
-            false
+    fun close() {
+        if (!closed.compareAndSet(false, true)) {
+            return
         }
-    }
 
-    /**
-     * Envoie un paquet binaire au téléphone distant.
-     *
-     * Le Worker Cloudflare relaie les trames binaires
-     * sans les modifier.
-     */
-    fun sendBinaryMessage(message: ByteArray): Boolean {
-        if (closed.get() || message.isEmpty()) return false
+        connected.set(false)
 
-        return try {
-            webSocket?.send(
-                ByteString.of(*message)
-            ) == true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun closeSocket() {
-        intentionalClose = true
+        closeSocketOnly()
 
         try {
-            webSocket?.close(1000, "Nouvelle connexion")
+            serverSocket?.close()
         } catch (_: Exception) {
         }
 
-        webSocket = null
-    }
-
-    fun disconnect() {
-        if (!closed.compareAndSet(false, true)) return
-
-        intentionalClose = true
-
-        try {
-            webSocket?.close(1000, "Déconnexion demandée")
-        } catch (_: Exception) {
-        }
-
-        webSocket = null
+        serverSocket = null
 
         notifyStatus(
             Status.IDLE,
-            "GAME LINK WEB DÉCONNECTÉ"
+            "GAME LINK DÉCONNECTÉ"
         )
+
+        executor.shutdownNow()
+    }
+
+    private fun closeSocketOnly() {
+        try {
+            input?.close()
+        } catch (_: Exception) {
+        }
+
+        try {
+            output?.close()
+        } catch (_: Exception) {
+        }
+
+        try {
+            socket?.close()
+        } catch (_: Exception) {
+        }
+
+        input = null
+        output = null
+        socket = null
     }
 
     private fun notifyStatus(
@@ -422,13 +531,5 @@ class WebLinkConnection(
         message: String
     ) {
         listener.onStatusChanged(status, message)
-    }
-
-    private fun notifyRoomCreated(code: String) {
-        listener.onRoomCreated(code)
-    }
-
-    private fun notifyPlayerAssigned(player: Int) {
-        listener.onPlayerAssigned(player)
     }
 }
