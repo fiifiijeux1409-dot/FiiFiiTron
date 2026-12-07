@@ -58,6 +58,103 @@ class NativeEmulator {
         }
     }
 
+    // =====================================================
+    // ACTION REPLAY / GAMESHARK / GAME GENIE
+    // =====================================================
+
+    /**
+     * Supprime tous les codes actuellement chargés.
+     */
+    fun resetCheats(): Boolean {
+        if (!isCreated) return false
+
+        return try {
+            nativeResetCheats(nativeHandle)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Ajoute un code GameShark ou Game Genie.
+     *
+     * Formats pris en charge par SameBoy :
+     * GameShark : 8 caractères hexadécimaux.
+     * Game Genie : 6 ou 9 caractères.
+     */
+    fun addCheat(
+        code: String,
+        description: String,
+        enabled: Boolean = true
+    ): Boolean {
+        if (!isCreated) return false
+
+        val cleanCode = code.trim()
+            .replace("-", "")
+            .replace(" ", "")
+            .uppercase()
+
+        if (cleanCode.isEmpty()) return false
+
+        return try {
+            nativeImportCheat(
+                nativeHandle,
+                cleanCode,
+                description,
+                enabled
+            )
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Active ou désactive globalement les triches.
+     */
+    fun setCheatsEnabled(enabled: Boolean): Boolean {
+        if (!isCreated) return false
+
+        return try {
+            nativeSetCheatsEnabled(
+                nativeHandle,
+                enabled
+            )
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Recharge une liste complète de codes.
+     * Permet de gérer les activations individuelles :
+     * on efface puis on réimporte chaque code avec son état.
+     */
+    fun applyCheats(
+        cheats: List<ReplayCheat>,
+        globallyEnabled: Boolean = true
+    ): Boolean {
+        if (!isCreated) return false
+
+        if (!resetCheats()) return false
+
+        for (cheat in cheats) {
+            if (!addCheat(
+                    code = cheat.code,
+                    description = cheat.name,
+                    enabled = cheat.enabled
+                )
+            ) {
+                return false
+            }
+        }
+
+        return setCheatsEnabled(globallyEnabled)
+    }
+
+    // =====================================================
+    // GAME LINK
+    // =====================================================
+
     fun setSerialByteListener(
         listener: ((Int) -> Unit)?
     ) {
@@ -96,10 +193,6 @@ class NativeEmulator {
         }
     }
 
-    /**
-     * Réponse réseau reçue : transmet le bit distant
-     * au moteur natif SameBoy.
-     */
     fun onNativeSerialBitResponse(
         sequence: Long,
         remoteBit: Boolean
@@ -146,6 +239,10 @@ class NativeEmulator {
         }
     }
 
+    // =====================================================
+    // SAUVEGARDES
+    // =====================================================
+
     fun getBatterySaveSize(): Int {
         if (!isCreated) return 0
 
@@ -176,6 +273,10 @@ class NativeEmulator {
         }
     }
 
+    // =====================================================
+    // EMULATION
+    // =====================================================
+
     fun runFrame(): IntArray? {
         if (!isCreated) {
             throw IllegalStateException(
@@ -186,7 +287,8 @@ class NativeEmulator {
         val frame = nativeRunFrame(nativeHandle)
 
         if (frame == null) {
-            val diagnostic = nativeGetLastFrameError(nativeHandle)
+            val diagnostic =
+                nativeGetLastFrameError(nativeHandle)
 
             val message = when (diagnostic) {
                 1 -> "DIAGNOSTIC 1 : HANDLE SAMEBOY INVALIDE"
@@ -202,10 +304,6 @@ class NativeEmulator {
         return frame
     }
 
-    /**
-     * Fonction réservée au Link Solo :
-     * les deux consoles avancent dans le même moteur natif.
-     */
     fun runLinkedFrames(
         other: NativeEmulator
     ): Pair<IntArray, IntArray> {
@@ -258,6 +356,10 @@ class NativeEmulator {
 
     fun getHeight(): Int = nativeGetHeight()
 
+    // =====================================================
+    // DIAGNOSTICS GAME LINK
+    // =====================================================
+
     fun getSerialTransferCount(): Int {
         if (!isCreated) return 0
 
@@ -288,6 +390,10 @@ class NativeEmulator {
         }
     }
 
+    // =====================================================
+    // FERMETURE
+    // =====================================================
+
     fun close() {
         if (nativeHandle == 0L) return
 
@@ -298,6 +404,10 @@ class NativeEmulator {
         nativeDestroy(nativeHandle)
         nativeHandle = 0L
     }
+
+    // =====================================================
+    // JNI NATIF
+    // =====================================================
 
     private external fun nativeCreate(): Long
 
@@ -371,4 +481,33 @@ class NativeEmulator {
         sequence: Long,
         remoteBit: Boolean
     )
+
+    // =====================================================
+    // JNI ACTION REPLAY
+    // =====================================================
+
+    private external fun nativeResetCheats(
+        handle: Long
+    ): Boolean
+
+    private external fun nativeImportCheat(
+        handle: Long,
+        code: String,
+        description: String,
+        enabled: Boolean
+    ): Boolean
+
+    private external fun nativeSetCheatsEnabled(
+        handle: Long,
+        enabled: Boolean
+    ): Boolean
 }
+
+/**
+ * Représente un code de triche enregistré.
+ */
+data class ReplayCheat(
+    val name: String,
+    val code: String,
+    val enabled: Boolean = true
+)
